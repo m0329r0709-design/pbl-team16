@@ -21,7 +21,10 @@ from facerunner.vision.face_control import FaceController, FaceDetector, FaceRes
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FACES_DIR = os.path.join(REPO_ROOT, "data", "test_images", "faces")
 ANSWERS_PATH = os.path.join(FACES_DIR, "answers.json")
-REQUIRED_IMAGES = 20     # AC-003-2: 4条件 × 各5枚
+# AC-003-2: 明るさ（明るい・暗い）× 距離（近い・遠い）の4条件 × 各5枚 = 20枚
+REQUIRED_CONDITIONS = ("bright_near", "bright_far", "dark_near", "dark_far")
+IMAGES_PER_CONDITION = 5
+REQUIRED_IMAGES = len(REQUIRED_CONDITIONS) * IMAGES_PER_CONDITION
 REQUIRED_SUCCESSES = 16  # AC-003-2: 16枚以上で合格
 
 
@@ -73,13 +76,44 @@ def evaluate(controller, image_dir, answers):
     return results
 
 
+def condition_of(name):
+    """画像名から末尾の番号を除いた条件プレフィックスを返す（例: bright_near_01.png → bright_near）。"""
+    stem = os.path.splitext(name)[0]
+    head, _, tail = stem.rpartition("_")
+    return head if head and tail.isdigit() else stem
+
+
+def check_condition_breakdown(answers):
+    """4条件（bright_near, bright_far, dark_near, dark_far）が各5枚かを確かめる。REQ-003 AC-003-2
+
+    内訳が違えば、条件ごとの枚数を書いた ValueError を送出する。
+    """
+    counts = {}
+    for name in answers:
+        condition = condition_of(name)
+        counts[condition] = counts.get(condition, 0) + 1
+    expected = {condition: IMAGES_PER_CONDITION for condition in REQUIRED_CONDITIONS}
+    if counts != expected:
+        actual = ", ".join(f"{c}: {n}" for c, n in sorted(counts.items()))
+        raise ValueError(
+            f"画像は {', '.join(REQUIRED_CONDITIONS)} を各 {IMAGES_PER_CONDITION} 枚にする"
+            f"（現在 {actual}）")
+
+
+def run_acceptance(controller, image_dir, answers):
+    """条件の内訳を確かめてから全画像を判定し、{画像名: bool} を返す。REQ-003 AC-003-2
+
+    内訳が4条件 × 各5枚でなければ、検出する前に ValueError を送出する。
+    """
+    check_condition_breakdown(answers)
+    return evaluate(controller, image_dir, answers)
+
+
 def summarize_by_condition(results):
-    """画像名の末尾の番号を除いた条件ごとに (成功数, 枚数) を返す（例: bright_near_01.png → bright_near）。"""
+    """条件プレフィックスごとに (成功数, 枚数) を返す。"""
     summary = {}
     for name, ok in results.items():
-        stem = os.path.splitext(name)[0]
-        head, _, tail = stem.rpartition("_")
-        condition = head if head and tail.isdigit() else stem
+        condition = condition_of(name)
         succeeded, total = summary.get(condition, (0, 0))
         summary[condition] = (succeeded + int(ok), total + 1)
     return summary
@@ -239,16 +273,90 @@ class TestEvaluate(unittest.TestCase):
         })
 
 
+class _AlwaysDetected:
+    """どの画像でも画像全体を囲む枠を返す代替（検出はすべて成功する）。"""
+
+    def __init__(self):
+        self.calls = 0
+
+    def process(self, frame):
+        self.calls += 1
+        return FaceResult(True, (0, 0, frame.shape[1], frame.shape[0]), (0, 0))
+
+
+def _write_dataset(tmp, counts):
+    """一時ディレクトリに {条件: 枚数} の合成画像と answers.json を作り、answers.json のパスを返す。"""
+    answers = {}
+    for condition, count in counts.items():
+        for i in range(1, count + 1):
+            name = f"{condition}_{i:02d}.png"
+            _write_png(os.path.join(tmp, name), width=16, height=16)
+            answers[name] = [8, 8]
+    path = os.path.join(tmp, "answers.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(answers, f)
+    return path
+
+
+BALANCED = {"bright_near": 5, "bright_far": 5, "dark_near": 5, "dark_far": 5}
+
+
+class TestConditionBreakdown(unittest.TestCase):
+    """4条件 × 各5枚の内訳の確認（AC-003-2）。合成データは一時ディレクトリに作る。"""
+
+    def test_req_003_ac_003_2_balanced_conditions_pass(self):
+        """REQ-003 AC-003-2: 4条件が各5枚なら内訳の確認を通る。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            answers = load_answers(_write_dataset(tmp, BALANCED))
+            check_condition_breakdown(answers)  # 例外が出なければよい
+
+    def test_req_003_ac_003_2_biased_conditions_rejected(self):
+        """REQ-003 AC-003-2: 合計20枚でも条件が偏っていれば ValueError。"""
+        cases = {
+            "bright_near only": {"bright_near": 20},
+            "6/4/5/5": {"bright_near": 6, "bright_far": 4, "dark_near": 5, "dark_far": 5},
+            "unknown condition": {"bright_near": 5, "bright_far": 5, "dark_near": 5,
+                                  "dark_far": 4, "dim_near": 1},
+        }
+        for name, counts in cases.items():
+            with self.subTest(case=name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    answers = load_answers(_write_dataset(tmp, counts))
+                    self.assertEqual(len(answers), 20)
+                    with self.assertRaises(ValueError):
+                        check_condition_breakdown(answers)
+
+    def test_req_003_ac_003_2_run_acceptance_balanced(self):
+        """REQ-003 AC-003-2: 4条件が各5枚なら、全画像を判定した結果を返す。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            answers = load_answers(_write_dataset(tmp, BALANCED))
+            controller = _AlwaysDetected()
+            results = run_acceptance(controller, tmp, answers)
+        self.assertEqual(len(results), 20)
+        self.assertEqual(sum(results.values()), 20)
+        self.assertEqual(controller.calls, 20)
+
+    def test_req_003_ac_003_2_run_acceptance_rejects_bias_before_detection(self):
+        """REQ-003 AC-003-2: bright_near だけ20枚なら、全部検出できても合格にせず拒否する。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            answers = load_answers(_write_dataset(tmp, {"bright_near": 20}))
+            controller = _AlwaysDetected()
+            with self.assertRaises(ValueError):
+                run_acceptance(controller, tmp, answers)
+        self.assertEqual(controller.calls, 0)
+
+
 @unittest.skipUnless(_images_ready(), _skip_reason())
 class TestFaceDetectionAccuracy(unittest.TestCase):
     """AC-003-2 の受入テスト（実画像と OpenCV 付属モデルを使う）。"""
 
     def test_req_003_ac_003_2_detects_16_of_20_faces(self):
-        """REQ-003 AC-003-2: 20枚中16枚以上で、操作に使う枠が顔中心を囲む。"""
+        """REQ-003 AC-003-2: 4条件 × 各5枚の20枚中16枚以上で、操作に使う枠が顔中心を囲む。"""
         answers = load_answers(ANSWERS_PATH)
-        self.assertEqual(len(answers), REQUIRED_IMAGES,
-                         f"answers.json の画像は {REQUIRED_IMAGES} 枚必要（現在 {len(answers)} 枚）")
-        results = evaluate(FaceController(FaceDetector()), FACES_DIR, answers)
+        try:
+            results = run_acceptance(FaceController(FaceDetector()), FACES_DIR, answers)
+        except ValueError as e:
+            self.fail(f"テスト画像の内訳が AC-003-2 と違う: {e}")
         succeeded = sum(results.values())
         report = format_report(results)
         print(f"\nAC-003-2: {succeeded}/{len(results)} 枚で検出成功\n{report}")

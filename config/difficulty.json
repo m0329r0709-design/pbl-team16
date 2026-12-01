@@ -1,0 +1,17 @@
+{
+  "easy": {
+    "scroll_speed": 0.14,
+    "spawn_interval": 2.6,
+    "enemy_speed": 0.21
+  },
+  "normal": {
+    "scroll_speed": 0.20,
+    "spawn_interval": 2.0,
+    "enemy_speed": 0.30
+  },
+  "hard": {
+    "scroll_speed": 0.26,
+    "spawn_interval": 1.4,
+    "enemy_speed": 0.39
+  }
+}

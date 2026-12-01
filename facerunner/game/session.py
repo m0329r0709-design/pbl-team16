@@ -70,7 +70,13 @@ class GameSession:
 
     @property
     def player(self) -> Rect:
-        return self._player
+        """プレイヤーの矩形のコピーを返す。"""
+        return Rect(
+            self._player.x,
+            self._player.y,
+            self._player.w,
+            self._player.h,
+        )
 
     @property
     def enemies(self) -> list[Rect]:

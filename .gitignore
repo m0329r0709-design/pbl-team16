@@ -5,3 +5,9 @@ __pycache__/
 .ipynb_checkpoints/
 *.pt
 *.pth
+
+# AC-003-2 の顔テスト画像はリポジトリに入れない（Q-35）。answers.json は追跡する
+# 拡張子の大文字・小文字を問わない（Windows・macOS・Linux で同じに除外する）
+data/test_images/faces/*.[pP][nN][gG]
+data/test_images/faces/*.[jJ][pP][gG]
+data/test_images/faces/*.[jJ][pP][eE][gG]

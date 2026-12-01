@@ -42,7 +42,7 @@ def load_difficulty(
     try:
         with Path(path).open("r", encoding="utf-8") as file:
             data = json.load(file)
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ConfigError(f"難易度設定を読み込めません: {error}") from error
 
     if not isinstance(data, dict):
@@ -77,13 +77,23 @@ def load_difficulty(
         ]
 
         for value in values:
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-                or value <= 0
-            ):
-                raise ConfigError(f"{key} の設定値は正の数である必要があります。")
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ConfigError(
+                    f"{key} の設定値は正の数である必要があります。"
+                )
+
+            try:
+                valid = math.isfinite(value) and value > 0
+                float_value = float(value)
+            except (OverflowError, ValueError):
+                raise ConfigError(
+                    f"{key} の設定値はfloatで扱える正の数である必要があります。"
+                ) from None
+
+            if not valid:
+                raise ConfigError(
+                    f"{key} の設定値は正の数である必要があります。"
+                )
 
         result[difficulty] = DifficultyParams(
             scroll_speed=float(params["scroll_speed"]),

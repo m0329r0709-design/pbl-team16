@@ -2,6 +2,7 @@ import unittest
 
 from facerunner.game.config import DifficultyParams
 from facerunner.game.session import GameSession, format_score
+from facerunner.vision.face_control import FaceResult
 
 
 class TestGameSession(unittest.TestCase):
@@ -31,6 +32,72 @@ class TestGameSession(unittest.TestCase):
         rect.x = 900
 
         self.assertEqual(self.session.player.x, 80)
+
+    def test_REQ_003_player_moves_and_scrolls(self):
+        """REQ-003/008/010: 顔の方向に移動し、背景とスコアを更新する。"""
+        face = FaceResult(True, (0, 0, 10, 10), (1, -1))
+
+        self.session.update(0.5, face)
+
+        self.assertAlmostEqual(self.session.player.x, 280)
+        self.assertAlmostEqual(self.session.player.y, 1)
+        self.assertAlmostEqual(self.session.scroll_offset, 200)
+        self.assertAlmostEqual(self.session.score, 0.5)
+
+    def test_REQ_003_player_stays_inside_field(self):
+        """REQ-003: プレイヤーがプレイ領域の外に出ない。"""
+        face_left_up = FaceResult(True, (0, 0, 10, 10), (-1, -1))
+        self.session.update(2.0, face_left_up)
+
+        self.assertEqual(self.session.player.x, 0)
+        self.assertEqual(self.session.player.y, 0)
+
+        face_right_down = FaceResult(True, (0, 0, 10, 10), (1, 1))
+        self.session.update(2.0, face_right_down)
+
+        self.assertEqual(self.session.player.x, 752)
+        self.assertEqual(self.session.player.y, 402)
+
+    def test_REQ_003_player_stops_when_face_not_detected(self):
+        """REQ-003: 顔未検出中はプレイヤーだけ停止する。"""
+        face = FaceResult(False, None, (0, 0))
+
+        self.session.update(0.5, face)
+
+        self.assertEqual(self.session.player.x, 80)
+        self.assertEqual(self.session.player.y, 201)
+        self.assertAlmostEqual(self.session.scroll_offset, 200)
+        self.assertAlmostEqual(self.session.score, 0.5)
+        self.assertFalse(self.session.is_face_lost)
+
+    def test_REQ_003_game_pauses_after_face_lost(self):
+        """REQ-003/010: 顔を1秒以上検出できないとゲーム進行が停止する。"""
+        face = FaceResult(False, None, (0, 0))
+
+        self.session.update(0.5, face)
+        self.session.update(0.5, face)
+
+        self.assertTrue(self.session.is_face_lost)
+        self.assertAlmostEqual(self.session.score, 0.5)
+        self.assertAlmostEqual(self.session.scroll_offset, 200)
+
+    def test_REQ_003_game_resumes_when_face_detected(self):
+        """REQ-003: 顔を再検出するとゲーム進行が再開する。"""
+        lost_face = FaceResult(False, None, (0, 0))
+        detected_face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        self.session.update(1.0, lost_face)
+        self.session.update(0.1, detected_face)
+
+        self.assertFalse(self.session.is_face_lost)
+        self.assertAlmostEqual(self.session.score, 0.1)
+
+    def test_REQ_003_negative_dt_raises_error(self):
+        """REQ-003: 負の経過時間を指定するとValueErrorが発生する。"""
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        with self.assertRaises(ValueError):
+            self.session.update(-0.1, face)
 
 
 class TestFormatScore(unittest.TestCase):

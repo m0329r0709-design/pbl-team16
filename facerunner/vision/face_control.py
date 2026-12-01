@@ -1,8 +1,8 @@
-"""M2 顔検出・方向判定（DES-002・DES-003・DES-004）。
+"""M2 顔検出・方向判定（DES-002〜DES-005）。
 
 Haar Cascade で顔を検出し、検出枠の中から操作に使う顔（面積最大）を選び、
 映像中央からのずれの方向を判定する。
-対応REQ: REQ-003（AC-003-1, AC-003-2, AC-003-4）, NFR-001
+対応REQ: REQ-003（AC-003-1, AC-003-2, AC-003-4, AC-003-6）, NFR-001
 """
 
 from __future__ import annotations
@@ -105,3 +105,25 @@ def judge_direction(box: FaceBox, frame_size: tuple[int, int],
     dx = _axis_direction(x + w / 2, width, dead_zone)
     dy = _axis_direction(y + h / 2, height, dead_zone)
     return (dx, dy)
+
+
+class FaceController:
+    """検出・選択・方向判定をまとめ、1フレームの FaceResult を返す（DES-005）。
+
+    状態を持たない（「1秒間連続で未検出」の判定は M3 が行う）。
+    対応REQ: REQ-003（AC-003-1, AC-003-4, AC-003-6）
+    """
+
+    def __init__(self, detector: FaceDetector) -> None:
+        self._detector = detector
+
+    def process(self, frame: np.ndarray) -> FaceResult:
+        """Frame から FaceResult を返す。顔がなければ FaceResult(False, None, (0, 0))。
+
+        例外は FaceDetector.detect と同じ（形式の違う画像なら ValueError）。
+        """
+        box = select_target(self._detector.detect(frame))
+        if box is None:
+            return FaceResult(False, None, (0, 0))
+        height, width = frame.shape[:2]
+        return FaceResult(True, box, judge_direction(box, (width, height)))

@@ -1,6 +1,6 @@
 # 設計書: フェイスランナー
 
-- バージョン: v0.2
+- バージョン: v0.3
 - 対応する要求仕様書: docs/specs/requirements.md v1.0
 
 > 前提: 言語は Python 3.10 以上、ライブラリは OpenCV・NumPy・PyQt5 とする（AGENTS.md の例のとおり。AGENTS.md の〈 〉が未記入のため、チームで確定させること）。標準ライブラリ（random, json, enum, dataclasses, time, pathlib など）は使ってよいものとする。
@@ -35,24 +35,24 @@
 └────────────────────┘
 ```
 
-- M1 カメラ入力（担当者: ）
-- M2 顔検出・方向判定（担当者: ）
-- M3 ゲームロジック（難易度設定の読み込みを含む）（担当者: ）
-- M4 ゲーム画面描画（担当者: ）
-- M5 画面遷移・アプリ本体（担当者: ）
-
-3人での分担の例（担当者はチームで決める）: 「M1＋M2（画像認識）」「M3＋M4（ゲーム）」「M5（画面・結合）」。
+- M1 カメラ入力（担当者: 堀田）
+- M2 顔検出・方向判定（担当者: 堀田）
+- M3 ゲームロジック（難易度設定の読み込みを含む）（担当者: 渡部）
+- M4 ゲーム画面描画（担当者: 渡部）
+- M5 画面遷移・アプリ本体（担当者: 田村）
 
 ## 2. モジュールと責務
 | モジュール（ファイル） | 責務 | 担当者 | 依存してよいもの |
 |------------------------|------|--------|------------------|
-| M1 カメラ入力（`facerunner/vision/camera.py`） | カメラを開く・1フレーム読む・閉じる。読んだ画像を左右反転して返す。取得できないときは None を返す | | OpenCV, NumPy |
-| M2 顔検出・方向判定（`facerunner/vision/face_control.py`） | Haar Cascade で顔を検出し、最も大きい顔を選び、映像中央からのずれの方向を判定する | | OpenCV, NumPy |
-| M3 ゲームロジック（`facerunner/game/config.py`, `facerunner/game/session.py`） | 難易度設定 JSON の読み込み。ライフ・スコア・プレイヤー・敵・背景スクロール・無敵時間・顔未検出による停止を、経過時間 dt ごとに更新する | | 標準ライブラリのみ（M2 の `FaceResult` 型を引数として受け取る） |
-| M4 ゲーム画面描画（`facerunner/ui/renderer.py`） | GameSession の状態とカメラ画像から、ゲーム画面（背景・プレイヤー・敵・ライフ・スコア・カメラ映像と検出枠）を1枚の BGR 画像に描く。状態は変更しない | | OpenCV, NumPy, M3（読み取りのみ） |
-| M5 画面遷移・アプリ本体（`facerunner/app/screen_flow.py`, `facerunner/app/main_window.py`, `main.py`） | 画面1・2・4・5とカメラエラーの遷移、キー入力の解釈、メインループ（カメラ読み込み→顔検出→更新→描画）、日本語の文字やダイアログの表示 | | PyQt5, M1〜M4 |
+| M1 カメラ入力（`facerunner/vision/camera.py`） | カメラを開く・1フレーム読む・閉じる。読んだ画像を左右反転して返す。取得できないときは None を返す | 堀田 | OpenCV, NumPy |
+| M2 顔検出・方向判定（`facerunner/vision/face_control.py`） | Haar Cascade で顔を検出し、最も大きい顔を選び、映像中央からのずれの方向を判定する | 堀田 | OpenCV, NumPy |
+| M3 ゲームロジック（`facerunner/game/config.py`, `facerunner/game/session.py`, `config/difficulty.json`） | 難易度設定 JSON の読み込み。ライフ・スコア・プレイヤー・敵・背景スクロール・無敵時間・顔未検出による停止を、経過時間 dt ごとに更新する | 渡部 | 標準ライブラリのみ（M2 の `FaceResult` 型を引数として受け取る） |
+| M4 ゲーム画面描画（`facerunner/ui/renderer.py`） | GameSession の状態とカメラ画像から、ゲーム画面（背景・プレイヤー・敵・ライフ・スコア・カメラ映像と検出枠）を1枚の BGR 画像に描く。状態は変更しない | 渡部 | OpenCV, NumPy, M3（読み取りのみ） |
+| M5 画面遷移・アプリ本体（`facerunner/app/screen_flow.py`, `facerunner/app/main_window.py`, `main.py`） | 画面1・2・4・5とカメラエラーの遷移、キー入力の解釈、メインループ（カメラ読み込み→顔検出→更新→描画）、日本語の文字やダイアログの表示 | 田村 | PyQt5, M1〜M4 |
 
 依存の向きは M5 → M1〜M4、M4 → M3、M3 → M2（型のみ）とし、逆向きの依存（例: M3 が PyQt5 や M5 を import する）は禁止する。
+
+顔未検出時は、堀田が M2 で検出結果を返し、渡部が M3 で進行の停止・再開を判定し、田村が M5 で警告を表示する。カメラ映像を取得できない場合は、堀田が M1 で取得失敗を返し、田村が M5 でエラー表示と終了を扱う。
 
 ## 3. データ構造
 
@@ -143,7 +143,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - `release()`: カメラを閉じる。開いていなくてもエラーにしない。
 - 事前条件 / 事後条件: `read()` が None を返したら、呼び出し側は「カメラ映像を取得できない」と扱う（AC-003-7）。macOS でアクセス許可がない場合は `open()` が True でも `read()` が None になることがあるため、「取得できる」の判定は `open()` と最初の `read()` の両方の成功とする。
 - 例外: 送出しない（失敗は戻り値で表す）。
-- 担当者:
+- 担当者: 堀田
 - 対応REQ: REQ-002（AC-002-1）, REQ-003（AC-003-6, AC-003-7）, REQ-005（AC-005-2 のリトライ時）
 
 ### DES-002: `FaceDetector.detect`（M2）
@@ -161,7 +161,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - 検出パラメータの値は、AC-003-2（20枚中16枚以上）と NFR-001（15fps以上）を満たすように実装時に調整し、決めた値を本書に追記する。
 - 事前条件 / 事後条件: `frame` は 3チャンネル uint8。返す枠はすべて画像内に収まる。
 - 例外: モデルファイルを読めないとき `FaceDetectorError` を送出する（コンストラクタで）。`frame` の形式が違うとき `ValueError`。
-- 担当者:
+- 担当者: 堀田
 - 対応REQ: REQ-003（AC-003-2）, NFR-001
 
 ### DES-003: `select_target`（M2）
@@ -169,7 +169,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 - 入力 / 出力: 検出枠のリストから面積（w × h）が最大の枠を返す。空リストなら None。面積が同じ枠が複数あるときはリストの先頭側を返す。
 - 事前条件 / 事後条件: 入力のリストは変更しない。
 - 例外: なし。
-- 担当者:
+- 担当者: 堀田
 - 対応REQ: REQ-003（AC-003-4, AC-003-2 の「操作に使う検出枠」）
 
 ### DES-004: `judge_direction`（M2）
@@ -184,7 +184,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - 両軸とも 10% を超えたときは `(±1, ±1)`（斜め）を返す。
 - 事前条件 / 事後条件: Frame は左右反転済みなので、利用者が自分から見て右へ顔を動かすと dx = +1 になる。
 - 例外: `frame_size` の幅・高さが 0 以下なら `ValueError`。
-- 担当者:
+- 担当者: 堀田
 - 対応REQ: REQ-003（AC-003-1）
 
 ### DES-005: `FaceController.process`（M2）
@@ -197,7 +197,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 - 入力 / 出力: `detect` → `select_target` → `judge_direction` をまとめて行い、`FaceResult` を返す。顔がなければ `FaceResult(False, None, (0, 0))`。
 - 事前条件 / 事後条件: 状態を持たない（「1秒間連続で未検出」の判定は M3 が行う）。
 - 例外: DES-002 と同じ。
-- 担当者:
+- 担当者: 堀田
 - 対応REQ: REQ-003（AC-003-1, AC-003-4, AC-003-6 の検出枠）
 
 ### DES-006: `load_difficulty`（M3）
@@ -208,7 +208,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 - 入力 / 出力: 3.4節の JSON を読み、3つの難易度すべての `DifficultyParams` を返す。
 - 事前条件 / 事後条件: 戻り値は必ず EASY・NORMAL・HARD の3キーを持ち、各値は正の数。
 - 例外: ファイルがない、JSON として読めない、キーが足りない、値が正の数でないときは `ConfigError` を送出する。
-- 担当者:
+- 担当者: 渡部
 - 対応REQ: REQ-001（AC-001-3）
 
 ### DES-007: `GameSession`（生成と状態の読み取り）（M3）
@@ -231,7 +231,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 - 入力 / 出力: 生成時に `life = INITIAL_LIFE(3)`, `score = 0.0`, 敵なし, `scroll_offset = 0`, プレイヤーは初期位置、無敵でない、`is_face_lost = False`。`rng` はテストで敵の出現位置を固定するために渡す（None なら `random.Random()`）。
 - 事前条件 / 事後条件: リトライは新しい GameSession を作ることで行う（ライフ・スコアが初期状態に戻る）。
 - 例外: なし。
-- 担当者:
+- 担当者: 渡部
 - 対応REQ: REQ-001（AC-001-3）, REQ-004（AC-004-1）, REQ-005（AC-005-2 のリトライ）, REQ-010（AC-010-1）
 
 ### DES-008: `GameSession.update`（M3）
@@ -250,7 +250,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   11. ライフが0なら `is_game_over = True`。
 - 事前条件 / 事後条件: `dt >= 0`。終了確認ダイアログの表示中は M5 が `update` を呼ばない（それにより進行・スコアが止まる）。
 - 例外: `dt < 0` なら `ValueError`。
-- 担当者:
+- 担当者: 渡部
 - 対応REQ: REQ-003（AC-003-1, AC-003-3, AC-003-5, AC-003-8）, REQ-004（AC-004-2, AC-004-3）, REQ-005（AC-005-1）, REQ-008（AC-008-1）, REQ-009（AC-009-1, AC-009-2）, REQ-010（AC-010-2, AC-010-3）
 
 ### DES-009: `format_score`（M3）
@@ -258,7 +258,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 - 入力 / 出力: 経過秒数を 0.1秒単位に**切り捨てて**、小数1桁の文字列にする（例: `12.37 → "12.3"`, `0 → "0.0"`）。
 - 事前条件 / 事後条件: `score >= 0`。
 - 例外: `score < 0` なら `ValueError`。
-- 担当者:
+- 担当者: 渡部
 - 対応REQ: REQ-010（AC-010-1, AC-010-2, AC-010-4）
 
 ### DES-010: `render_field`（M4）
@@ -276,7 +276,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - カメラ映像（プレイ領域の右下、幅 200×高さ 150 に縮小）: `camera_frame` が None でなければ描き、`face_box` が None でなければ縮小率に合わせて緑の枠を重ねる。
 - 事前条件 / 事後条件: `session` と `camera_frame` を変更しない。顔未検出の警告⑭の文字（日本語）は描かない（M5 が重ねて表示する）。
 - 例外: `camera_frame` の形式が違うとき `ValueError`。
-- 担当者:
+- 担当者: 渡部
 - 対応REQ: REQ-003（AC-003-6）, REQ-004（AC-004-1, AC-004-2, AC-004-3）, REQ-008（AC-008-1）, REQ-009（敵の表示）, REQ-010（AC-010-2）, REQ-011（AC-011-1）
 
 ### DES-011: `ScreenFlow`（キー入力による画面遷移）（M5, `app/screen_flow.py`）
@@ -301,7 +301,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - CAMERA_ERROR / EXITED: キーを無視する。
 - 事前条件 / 事後条件: PLAYING・CONFIRM_EXIT・GAME_OVER のとき `session` は None でない。
 - 例外: なし。
-- 担当者:
+- 担当者: 田村
 - 対応REQ: REQ-001（AC-001-1, AC-001-2）, REQ-002（AC-002-1, AC-002-2）, REQ-003（AC-003-7）, REQ-005（AC-005-2）, REQ-007（AC-007-1, AC-007-2, AC-007-3）
 
 ### DES-012: `ScreenFlow.tick` / `on_camera_lost` / `close_error`（M5, `app/screen_flow.py`）
@@ -317,7 +317,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - `close_error`: CAMERA_ERROR のとき、エラーダイアログが閉じられたら呼ぶ。EXITED にする。
 - 事前条件 / 事後条件: EXITED になったら M5 のウィンドウがアプリを終了する。
 - 例外: なし。
-- 担当者:
+- 担当者: 田村
 - 対応REQ: REQ-003（AC-003-7）, REQ-005（AC-005-1）, REQ-007（AC-007-1, AC-007-3）, REQ-010（AC-010-3）
 
 ### DES-013: `MainWindow`（M5, `app/main_window.py`）
@@ -339,7 +339,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
     5. CAMERA_ERROR になったら `QMessageBox` でエラーを表示し、閉じたら `flow.close_error()`。EXITED になったら `camera.release()` してウィンドウを閉じる。
 - 事前条件 / 事後条件: ウィンドウを閉じる（×ボタン）ときも `camera.release()` を呼ぶ。
 - 例外: 送出しない。
-- 担当者:
+- 担当者: 田村
 - 対応REQ: REQ-001（AC-001-1, AC-001-2）, REQ-003（AC-003-3 の警告, AC-003-6, AC-003-7）, REQ-005（AC-005-1, AC-005-2）, REQ-007（AC-007-1〜3）, REQ-010（AC-010-4）, NFR-001
 
 ### DES-014: `main`（M5, `main.py`）
@@ -349,7 +349,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - `camera_ready` には「`camera.open()` が True かつ `camera.read()` が None でない」を返す関数を渡す。
 - 事前条件 / 事後条件: なし。
 - 例外: `ConfigError`・`FaceDetectorError` は捕まえて、内容を標準エラー出力に表示し 1 を返す。
-- 担当者:
+- 担当者: 田村
 - 対応REQ: REQ-001（AC-001-3 の設定読み込み）, REQ-003（AC-003-7）, NFR-001
 
 ## 5. 画面の状態遷移
@@ -386,6 +386,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 
 ## 7. テスト方針
 - **フレームワークと置き場所**: `unittest`（標準ライブラリ）。テストは `tests/` に置き、`python -m unittest discover -s tests -v` で実行する。テスト関数名と docstring に REQ の ID を含める（例: `test_req_003_ac_003_4_largest_face_selected`）。
+- **検証の担当**: 各メンバーが担当モジュールの単体テストを受け持つ。堀田が AC-003-2 のテスト画像と正解データの準備・検証を取りまとめ、田村が全モジュールの結合と手動テスト結果の取りまとめを担当する。NFR-001 の測定は全員が自分のPCで行う。
 - **単体テスト（自動）**:
   - M1: 実カメラに依存するため自動テストは「開いていないときに `read()` が None」「`release()` を2回呼んでもエラーにならない」程度とし、左右反転は関数を分けて NumPy 配列で確かめる。
   - M2: `select_target`・`judge_direction` は合成した FaceBox で境界値（ずれがちょうど10%・10%を少し超える・両軸）を確かめる。`detect` はテスト画像で AC-003-2 を確かめる（下記）。
@@ -455,3 +456,4 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 |------------|------|----------|
 | v0.1 | | 初版 |
 | v0.2 | 2026-12-01 | requirements.md v1.0 をもとに、5つのモジュール（M1〜M5）、データ構造、公開インタフェース DES-001〜014、画面の状態遷移、エラー処理とテストの方針、要求との対応表、設計判断を記入。担当者は空欄 |
+| v0.3 | 2026-12-01 | M1・M2を堀田、M3・M4を渡部、M5を田村に割り当て、公開インタフェース・結合・検証の担当を明記 |

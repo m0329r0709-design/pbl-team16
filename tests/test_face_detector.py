@@ -8,6 +8,7 @@ OpenCV 付属モデルの読み込み・顔なし画像・戻り値の形式・�
 
 import os
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -52,6 +53,21 @@ class TestFaceDetectorModel(unittest.TestCase):
                 f.write("this is not a cascade")
             with self.assertRaises(FaceDetectorError):
                 FaceDetector(cascade_path=path)
+
+    def test_req_003_default_model_path_unavailable_raises(self):
+        """REQ-003: cv2.data や haarcascades がなく既定パスを作れないときも FaceDetectorError。"""
+        # cv2.data はあるが haarcascades がない環境
+        with mock.patch.object(face_control.cv2, "data", types.SimpleNamespace()):
+            with self.assertRaises(FaceDetectorError):
+                FaceDetector()
+        # cv2 に data がない環境（cv2 を data を持たない代替に差し替える）
+        cv2_without_data = types.SimpleNamespace(
+            CascadeClassifier=face_control.cv2.CascadeClassifier,
+            error=face_control.cv2.error,
+        )
+        with mock.patch.object(face_control, "cv2", cv2_without_data):
+            with self.assertRaises(FaceDetectorError):
+                FaceDetector()
 
     def test_req_003_error_is_exception(self):
         """REQ-003: FaceDetectorError は Exception の派生クラス（main で捕まえられる）。"""

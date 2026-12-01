@@ -35,9 +35,11 @@ class FaceDetector:
     def __init__(self, cascade_path: str | None = None,
                  scale_factor: float = 1.1, min_neighbors: int = 5,
                  min_size: tuple[int, int] = (30, 30)) -> None:
-        if cascade_path is None:
-            cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        # 既定パスの取得から分類器の生成までをモデル読み込みとして扱う。
         try:
+            if cascade_path is None:
+                # cv2.data や haarcascades がない環境では AttributeError になる
+                cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
             classifier = cv2.CascadeClassifier(cascade_path)
             failed = classifier.empty()
         except Exception as e:  # 壊れた XML では cv2.error や SystemError になる

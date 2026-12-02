@@ -1,8 +1,12 @@
 from collections.abc import Callable
 from enum import Enum, auto
+from typing import TYPE_CHECKING
 
 from facerunner.game.config import Difficulty, DifficultyParams
 from facerunner.game.session import GameSession
+
+if TYPE_CHECKING:
+    from facerunner.vision.face_control import FaceResult
 
 
 class Screen(Enum):
@@ -25,6 +29,8 @@ class Key(Enum):
 
 _DIFFICULTIES = (Difficulty.EASY, Difficulty.NORMAL, Difficulty.HARD)
 _ARROW_STEPS = {Key.UP: -1, Key.LEFT: -1, Key.DOWN: 1, Key.RIGHT: 1}
+_CONFIRM_YES = 0
+_CONFIRM_NO = 1
 
 
 class ScreenFlow:
@@ -43,6 +49,16 @@ class ScreenFlow:
         self.session: GameSession | None = None
 
     def handle_key(self, key: Key) -> None:
+        if self.screen is Screen.PLAYING:
+            if key is Key.Q:
+                self.menu_index = _CONFIRM_NO
+                self.screen = Screen.CONFIRM_EXIT
+            return
+
+        if self.screen is Screen.CONFIRM_EXIT:
+            self._handle_exit_confirmation(key)
+            return
+
         if self.screen is not Screen.TITLE:
             return
 
@@ -60,6 +76,26 @@ class ScreenFlow:
 
         self.session = self._session_factory(self._params[difficulty])
         self.screen = Screen.PLAYING
+
+    def tick(self, dt: float, face: "FaceResult") -> None:
+        if self.screen is Screen.PLAYING and self.session is not None:
+            self.session.update(dt, face)
+
+    def _handle_exit_confirmation(self, key: Key) -> None:
+        if key in _ARROW_STEPS:
+            index = self.menu_index + _ARROW_STEPS[key]
+            self.menu_index = max(_CONFIRM_YES, min(index, _CONFIRM_NO))
+            return
+
+        if key is not Key.ENTER:
+            return
+
+        if self.menu_index == _CONFIRM_YES:
+            self.session = None
+            self.selected_difficulty = None
+            self.screen = Screen.TITLE
+        else:
+            self.screen = Screen.PLAYING
 
     def _select_difficulty(self, step: int) -> None:
         if self.selected_difficulty is None:

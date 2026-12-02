@@ -1,6 +1,6 @@
 # タスクリスト: フェイスランナー
 
-- バージョン: v0.3
+- バージョン: v0.4
 - 対応: [requirements.md](requirements.md) v1.1 / [design.md](design.md) v0.4
 
 ## 記入ルール
@@ -24,19 +24,19 @@ Q-35 に従い、堀田・渡部・田村が分担して自分の顔を撮り、
 
 ### 堀田（M1・M2：カメラ入力、顔検出・方向判定）
 
-- [ ] **T-001 カメラの取得・反転・解放**（堀田、`T-001-camera`）
+- [x] **T-001 カメラの取得・反転・解放**（堀田、`T-001-camera`）
   - REQ-003 / DES-001。対象: `facerunner/vision/camera.py`、`tests/test_camera.py`。
   - 自動: カメラが未オープン・取得失敗なら `None`。合成画像の左右反転、二重解放を確認する。
-- [ ] **T-002 顔の選択と方向判定**（堀田、`T-002-face-direction`）
+- [x] **T-002 顔の選択と方向判定**（堀田、`T-002-face-direction`）
   - REQ-003 / DES-003・DES-004。対象: `facerunner/vision/face_control.py`、`tests/test_face_control.py`。
   - 自動: `FaceResult` 型を用意し、合成枠で最大面積、同面積の先頭、空入力、ずれ10%ちょうどと超過、斜めを確認する。
-- [ ] **T-003 Haar Cascade による顔検出**（堀田、`T-003-face-detector`）
+- [x] **T-003 Haar Cascade による顔検出**（堀田、`T-003-face-detector`）
   - REQ-003 / DES-002。前提: T-002。対象: `facerunner/vision/face_control.py`、`tests/test_face_detector.py`。
   - 自動: BGR画像から検出枠一覧を返し、顔なしでは空リストになる。モデル読込失敗と画像形式エラーも確認する。
-- [ ] **T-004 検出結果を操作結果へ変換**（堀田、`T-004-face-controller`）
+- [x] **T-004 検出結果を操作結果へ変換**（堀田、`T-004-face-controller`）
   - REQ-003 / DES-005。前提: T-002・T-003。対象: `facerunner/vision/face_control.py`、`tests/test_face_control.py`。
   - 自動: 検出器の代替を使い、検出時は選んだ枠と方向、未検出時は `FaceResult(False, None, (0, 0))` を返すことを確認する。
-- [ ] **T-005 顔検出精度テストの作成**（堀田、`T-005-face-accuracy-test`）
+- [x] **T-005 顔検出精度テストの作成**（堀田、`T-005-face-accuracy-test`）
   - REQ-003（AC-003-2） / DES-002・DES-003・DES-005。前提: T-004。対象: `tests/test_face_acceptance.py`。
   - 自動: 選ばれた枠に正解の顔中心が入った画像を数え、20枚中16枚以上で合格と判定する。画像がなければスキップを出す。
 - [ ] **T-006 明るい条件のテスト画像を準備**（堀田、`T-006-bright-face-fixtures`）
@@ -135,3 +135,4 @@ Q-35 に従い、堀田・渡部・田村が分担して自分の顔を撮り、
 | v0.1 | | 初版 |
 | v0.2 | 2026-12-01 | M1〜M5の実装と統合・受け入れ確認を分解し、担当者・ブランチ・前提・完了条件を明記 |
 | v0.3 | 2026-12-01 | PR #9 の Q-35 決定を反映し、画像と正解データの保管範囲・担当を T-006・T-007 に記載 |
+| v0.4 | 2026-12-02 | マージ済みの T-001〜T-005（PR #11・#12・#14〜#16）を完了にした。T-006 は PR #18 で .gitignore のみ対応のため未完了のまま |

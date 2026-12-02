@@ -23,6 +23,9 @@ INITIAL_LIFE = 3
 PLAYER_SPEED = 0.5
 FACE_LOST_SECONDS = 1.0
 
+# 浮動小数点の微小な誤差を補正する許容値。
+TIME_EPSILON = Decimal("0.000000000001")
+
 
 @dataclass
 class Rect:
@@ -122,7 +125,7 @@ class GameSession:
         if dt < 0:
             raise ValueError("経過時間に負の値は指定できません。")
 
-        # 浮動小数点の誤差を避けるためDecimalに変換する。
+        # dt自体は丸めず、Decimalに変換して累積する。
         elapsed_seconds = Decimal(str(dt))
 
         # 顔の検出状態を更新する。
@@ -132,7 +135,12 @@ class GameSession:
         else:
             self._face_lost_duration += elapsed_seconds
 
-            if self._face_lost_duration >= Decimal(str(FACE_LOST_SECONDS)):
+            # 累積時間が停止判定に達したかを確認する。
+            # 許容誤差は比較時だけ使用し、累積値には加算しない。
+            if (
+                self._face_lost_duration + TIME_EPSILON
+                >= Decimal(str(FACE_LOST_SECONDS))
+            ):
                 self._is_face_lost = True
 
         # 顔を1秒以上検出できない場合はゲーム進行を停止する。
@@ -172,7 +180,10 @@ def format_score(score: float) -> str:
     if score < 0:
         raise ValueError("スコアに負の値は指定できません。")
 
-    truncated = Decimal(str(score)).quantize(
+    score_decimal = Decimal(str(score))
+
+    # 境界付近の浮動小数点誤差だけを補正してから切り捨てる。
+    truncated = (score_decimal + TIME_EPSILON).quantize(
         Decimal("0.1"),
         rounding=ROUND_DOWN,
     )

@@ -6,7 +6,7 @@ from facerunner.vision.face_control import FaceResult
 
 
 class TestGameSession(unittest.TestCase):
-    """REQ-004: ゲームセッションの初期状態を確認する。"""
+    """REQ-003/004/008/010: ゲームセッションの更新を確認する。"""
 
     def setUp(self):
         params = DifficultyParams(
@@ -87,6 +87,79 @@ class TestGameSession(unittest.TestCase):
         self.assertAlmostEqual(self.session.score, 0.9)
         self.assertAlmostEqual(self.session.scroll_offset, 360.0)
 
+    def test_REQ_003_face_lost_after_thirty_30fps_frames(self):
+        """REQ-003 AC-003-3: 30fps相当の30フレームで1秒後に停止する。"""
+        face = FaceResult(False, None, (0, 0))
+
+        for _ in range(29):
+            self.session.update(1 / 30, face)
+            self.assertFalse(self.session.is_face_lost)
+
+        score_before_last = self.session.score
+        scroll_before_last = self.session.scroll_offset
+
+        self.session.update(1 / 30, face)
+
+        self.assertTrue(self.session.is_face_lost)
+        self.assertEqual(self.session.score, score_before_last)
+        self.assertEqual(self.session.scroll_offset, scroll_before_last)
+
+    def test_REQ_003_face_lost_after_sixty_60fps_frames(self):
+        """REQ-003 AC-003-3: 60fps相当の60フレームで1秒後に停止する。"""
+        face = FaceResult(False, None, (0, 0))
+
+        for _ in range(59):
+            self.session.update(1 / 60, face)
+            self.assertFalse(self.session.is_face_lost)
+
+        score_before_last = self.session.score
+        scroll_before_last = self.session.scroll_offset
+
+        self.session.update(1 / 60, face)
+
+        self.assertTrue(self.session.is_face_lost)
+        self.assertEqual(self.session.score, score_before_last)
+        self.assertEqual(self.session.scroll_offset, scroll_before_last)
+
+    def test_REQ_003_face_lost_with_large_timestamp_deltas(self):
+        """REQ-003 AC-003-3: 大きな時刻から計算した差分でも1秒後に停止する。"""
+        face = FaceResult(False, None, (0, 0))
+        timestamps = [
+            1_000_000.0 + i / 30
+            for i in range(31)
+        ]
+
+        for i in range(29):
+            self.session.update(timestamps[i + 1] - timestamps[i], face)
+            self.assertFalse(self.session.is_face_lost)
+
+        score_before_last = self.session.score
+        scroll_before_last = self.session.scroll_offset
+
+        self.session.update(timestamps[30] - timestamps[29], face)
+
+        self.assertTrue(self.session.is_face_lost)
+        self.assertEqual(self.session.score, score_before_last)
+        self.assertEqual(self.session.scroll_offset, scroll_before_last)
+
+    def test_REQ_010_score_after_three_30fps_frames(self):
+        """REQ-010 AC-010-2: 30fps相当の3フレームで0.1と表示する。"""
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        for _ in range(3):
+            self.session.update(1 / 30, face)
+
+        self.assertEqual(format_score(self.session.score), "0.1")
+
+    def test_REQ_010_score_after_six_60fps_frames(self):
+        """REQ-010 AC-010-2: 60fps相当の6フレームで0.1と表示する。"""
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        for _ in range(6):
+            self.session.update(1 / 60, face)
+
+        self.assertEqual(format_score(self.session.score), "0.1")
+
     def test_REQ_010_score_after_eight_tenths(self):
         """REQ-010 AC-010-2: 0.1秒を8回加算したスコアは0.8と表示する。"""
         face = FaceResult(True, (0, 0, 10, 10), (0, 0))
@@ -136,6 +209,10 @@ class TestFormatScore(unittest.TestCase):
     def test_REQ_010_format_truncates_decimal(self):
         """REQ-010: 小数第2位以下を切り捨てる。"""
         self.assertEqual(format_score(12.37), "12.3")
+
+    def test_REQ_010_format_099_truncates(self):
+        """REQ-010: 0.099は0.0に切り捨てる。"""
+        self.assertEqual(format_score(0.099), "0.0")
 
     def test_REQ_010_negative_score_raises_error(self):
         """REQ-010: 負のスコアでValueErrorが発生する。"""

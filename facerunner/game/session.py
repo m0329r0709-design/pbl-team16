@@ -55,7 +55,7 @@ class GameSession:
         self._rng = rng if rng is not None else random.Random()
 
         self._life = INITIAL_LIFE
-        self._score = 0.0
+        self._score = Decimal("0.0")
         self._player = Rect(
             80,
             (FIELD_HEIGHT - PLAYER_SIZE) / 2,
@@ -67,7 +67,7 @@ class GameSession:
         self._is_invincible = False
         self._player_visible = True
         self._is_face_lost = False
-        self._face_lost_duration = 0.0
+        self._face_lost_duration = Decimal("0.0")
         self._is_game_over = False
 
     @property
@@ -76,7 +76,7 @@ class GameSession:
 
     @property
     def score(self) -> float:
-        return self._score
+        return float(self._score)
 
     @property
     def player(self) -> Rect:
@@ -122,14 +122,17 @@ class GameSession:
         if dt < 0:
             raise ValueError("経過時間に負の値は指定できません。")
 
+        # 浮動小数点の誤差を避けるためDecimalに変換する。
+        elapsed_seconds = Decimal(str(dt))
+
         # 顔の検出状態を更新する。
         if face.detected:
-            self._face_lost_duration = 0.0
+            self._face_lost_duration = Decimal("0.0")
             self._is_face_lost = False
         else:
-            self._face_lost_duration += dt
+            self._face_lost_duration += elapsed_seconds
 
-            if self._face_lost_duration >= FACE_LOST_SECONDS:
+            if self._face_lost_duration >= Decimal(str(FACE_LOST_SECONDS)):
                 self._is_face_lost = True
 
         # 顔を1秒以上検出できない場合はゲーム進行を停止する。
@@ -137,7 +140,7 @@ class GameSession:
             return
 
         # 経過時間をスコアに加算する。
-        self._score += dt
+        self._score += elapsed_seconds
 
         # 顔を検出できている場合だけプレイヤーを移動する。
         if face.detected:

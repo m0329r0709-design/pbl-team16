@@ -70,6 +70,32 @@ class TestGameSession(unittest.TestCase):
         self.assertAlmostEqual(self.session.score, 0.5)
         self.assertFalse(self.session.is_face_lost)
 
+    def test_REQ_003_face_lost_after_ten_tenths(self):
+        """REQ-003 AC-003-3: 未検出時間が1秒に達した10回目で停止する。"""
+        face = FaceResult(False, None, (0, 0))
+
+        for _ in range(9):
+            self.session.update(0.1, face)
+            self.assertFalse(self.session.is_face_lost)
+
+        self.assertAlmostEqual(self.session.score, 0.9)
+        self.assertAlmostEqual(self.session.scroll_offset, 360.0)
+
+        self.session.update(0.1, face)
+
+        self.assertTrue(self.session.is_face_lost)
+        self.assertAlmostEqual(self.session.score, 0.9)
+        self.assertAlmostEqual(self.session.scroll_offset, 360.0)
+
+    def test_REQ_010_score_after_eight_tenths(self):
+        """REQ-010 AC-010-2: 0.1秒を8回加算したスコアは0.8と表示する。"""
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        for _ in range(8):
+            self.session.update(0.1, face)
+
+        self.assertEqual(format_score(self.session.score), "0.8")
+
     def test_REQ_003_game_pauses_after_face_lost(self):
         """REQ-003/010: 顔を1秒以上検出できないとゲーム進行が停止する。"""
         face = FaceResult(False, None, (0, 0))

@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, sentinel
 
 from facerunner.app.screen_flow import Key, Screen, ScreenFlow
 from facerunner.game.config import Difficulty, DifficultyParams
@@ -88,3 +88,68 @@ class TestScreenFlow(unittest.TestCase):
         self.session_factory.assert_not_called()
         self.assertIsNone(self.flow.session)
         self.assertIs(self.flow.screen, Screen.CAMERA_ERROR)
+
+    def test_req_007_q_opens_exit_confirmation_with_no_selected(self):
+        """REQ-007 (AC-007-1): Q opens confirmation with No selected."""
+        self._start_playing()
+
+        self.flow.handle_key(Key.Q)
+
+        self.assertIs(self.flow.screen, Screen.CONFIRM_EXIT)
+        self.assertEqual(self.flow.menu_index, 1)
+        self.assertIs(self.flow.session, self.session)
+
+    def test_req_007_and_req_010_tick_updates_only_while_playing(self):
+        """REQ-007 (AC-007-1/3), REQ-010 (AC-010-3): skip updates until play resumes."""
+        self.flow.tick(0.5, sentinel.face)
+        self._start_playing()
+        self.flow.tick(0.1, sentinel.face)
+        self.session.update.assert_called_once_with(0.1, sentinel.face)
+        self.session.update.reset_mock()
+
+        self.flow.handle_key(Key.Q)
+        self.flow.tick(2.0, sentinel.face)
+        self.session.update.assert_not_called()
+
+        self.flow.handle_key(Key.ENTER)
+        self.session.update.assert_not_called()
+        self.flow.tick(0.1, sentinel.face)
+        self.session.update.assert_called_once_with(0.1, sentinel.face)
+
+    def test_req_007_no_resumes_same_session(self):
+        """REQ-007 (AC-007-3): No resumes the session with its existing state."""
+        self._start_playing()
+        self.flow.handle_key(Key.Q)
+        self.assertIs(self.flow.screen, Screen.CONFIRM_EXIT)
+        self.flow.handle_key(Key.LEFT)
+        self.assertEqual(self.flow.menu_index, 0)
+        self.flow.handle_key(Key.RIGHT)
+        self.assertEqual(self.flow.menu_index, 1)
+
+        self.flow.handle_key(Key.ENTER)
+
+        self.assertIs(self.flow.screen, Screen.PLAYING)
+        self.assertIs(self.flow.session, self.session)
+        self.assertIs(self.flow.selected_difficulty, Difficulty.EASY)
+        self.camera_ready.assert_called_once_with()
+        self.session_factory.assert_called_once_with(self.params[Difficulty.EASY])
+
+    def test_req_007_yes_returns_to_title_and_clears_selection(self):
+        """REQ-007 (AC-007-2): Yes ends the game and returns to an unselected title."""
+        self._start_playing()
+        self.flow.handle_key(Key.Q)
+        self.flow.handle_key(Key.UP)
+        self.assertEqual(self.flow.menu_index, 0)
+        self.flow.handle_key(Key.DOWN)
+        self.assertEqual(self.flow.menu_index, 1)
+        self.flow.handle_key(Key.UP)
+
+        self.flow.handle_key(Key.ENTER)
+
+        self.assertIs(self.flow.screen, Screen.TITLE)
+        self.assertIsNone(self.flow.session)
+        self.assertIsNone(self.flow.selected_difficulty)
+
+    def _start_playing(self):
+        self.flow.handle_key(Key.RIGHT)
+        self.flow.handle_key(Key.ENTER)

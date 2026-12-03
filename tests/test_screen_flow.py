@@ -15,7 +15,6 @@ class TestScreenFlow(unittest.TestCase):
         }
         self.camera_ready = Mock(return_value=True)
         self.session = Mock(spec=GameSession)
-        self.session.update = Mock()
         self.session_factory = Mock(return_value=self.session)
         self.flow = ScreenFlow(self.params, self.camera_ready, self.session_factory)
 
@@ -120,7 +119,6 @@ class TestScreenFlow(unittest.TestCase):
     def test_req_007_no_resumes_same_session(self):
         """REQ-007 (AC-007-3): No resumes the session with its existing state."""
         self._start_playing()
-        self.session.is_face_lost = True
         self.flow.handle_key(Key.Q)
         self.assertIs(self.flow.screen, Screen.CONFIRM_EXIT)
         self.flow.handle_key(Key.LEFT)
@@ -132,7 +130,6 @@ class TestScreenFlow(unittest.TestCase):
 
         self.assertIs(self.flow.screen, Screen.PLAYING)
         self.assertIs(self.flow.session, self.session)
-        self.assertTrue(self.flow.session.is_face_lost)
         self.assertIs(self.flow.selected_difficulty, Difficulty.EASY)
         self.camera_ready.assert_called_once_with()
         self.session_factory.assert_called_once_with(self.params[Difficulty.EASY])

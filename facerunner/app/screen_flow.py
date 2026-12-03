@@ -31,6 +31,9 @@ _DIFFICULTIES = (Difficulty.EASY, Difficulty.NORMAL, Difficulty.HARD)
 _ARROW_STEPS = {Key.UP: -1, Key.LEFT: -1, Key.DOWN: 1, Key.RIGHT: 1}
 _CONFIRM_YES = 0
 _CONFIRM_NO = 1
+_GAME_OVER_RETRY = 0
+_GAME_OVER_TITLE = 1
+_GAME_OVER_EXIT = 2
 
 
 class ScreenFlow:
@@ -59,6 +62,10 @@ class ScreenFlow:
             self._handle_exit_confirmation(key)
             return
 
+        if self.screen is Screen.GAME_OVER:
+            self._handle_game_over(key)
+            return
+
         if self.screen is not Screen.TITLE:
             return
 
@@ -70,16 +77,25 @@ class ScreenFlow:
         if key is not Key.ENTER or difficulty is None:
             return
 
+        self._start_session(difficulty)
+
+    def tick(self, dt: float, face: "FaceResult") -> None:
+        session = self.session
+        if self.screen is not Screen.PLAYING or session is None:
+            return
+
+        session.update(dt, face)
+        if session.is_game_over:
+            self.menu_index = _GAME_OVER_RETRY
+            self.screen = Screen.GAME_OVER
+
+    def _start_session(self, difficulty: Difficulty) -> None:
         if not self._camera_ready():
             self.screen = Screen.CAMERA_ERROR
             return
 
         self.session = self._session_factory(self._params[difficulty])
         self.screen = Screen.PLAYING
-
-    def tick(self, dt: float, face: "FaceResult") -> None:
-        if self.screen is Screen.PLAYING and self.session is not None:
-            self.session.update(dt, face)
 
     def _handle_exit_confirmation(self, key: Key) -> None:
         if key in _ARROW_STEPS:
@@ -91,11 +107,32 @@ class ScreenFlow:
             return
 
         if self.menu_index == _CONFIRM_YES:
-            self.session = None
-            self.selected_difficulty = None
-            self.screen = Screen.TITLE
+            self._return_to_title()
         else:
             self.screen = Screen.PLAYING
+
+    def _handle_game_over(self, key: Key) -> None:
+        if key in _ARROW_STEPS:
+            index = self.menu_index + _ARROW_STEPS[key]
+            self.menu_index = max(_GAME_OVER_RETRY, min(index, _GAME_OVER_EXIT))
+            return
+
+        if key is not Key.ENTER:
+            return
+
+        if self.menu_index == _GAME_OVER_RETRY:
+            difficulty = self.selected_difficulty
+            if difficulty is not None:
+                self._start_session(difficulty)
+        elif self.menu_index == _GAME_OVER_TITLE:
+            self._return_to_title()
+        elif self.menu_index == _GAME_OVER_EXIT:
+            self.screen = Screen.EXITED
+
+    def _return_to_title(self) -> None:
+        self.session = None
+        self.selected_difficulty = None
+        self.screen = Screen.TITLE
 
     def _select_difficulty(self, step: int) -> None:
         if self.selected_difficulty is None:

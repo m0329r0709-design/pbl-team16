@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock, sentinel
+from unittest.mock import Mock, call, sentinel
 
 from facerunner.app.screen_flow import Key, Screen, ScreenFlow
 from facerunner.game.config import Difficulty, DifficultyParams
@@ -15,6 +15,7 @@ class TestScreenFlow(unittest.TestCase):
         }
         self.camera_ready = Mock(return_value=True)
         self.session = Mock(spec=GameSession)
+        self.session.is_game_over = False
         self.session_factory = Mock(return_value=self.session)
         self.flow = ScreenFlow(self.params, self.camera_ready, self.session_factory)
 
@@ -149,6 +150,102 @@ class TestScreenFlow(unittest.TestCase):
         self.assertIs(self.flow.screen, Screen.TITLE)
         self.assertIsNone(self.flow.session)
         self.assertIsNone(self.flow.selected_difficulty)
+
+    def test_req_005_tick_enters_game_over_after_session_update(self):
+        """REQ-005 (AC-005-1): enter game over after the last update and stop ticking."""
+        self._start_playing()
+        self.flow.handle_key(Key.Q)
+        self.flow.handle_key(Key.ENTER)
+
+        def finish_game(dt, face):
+            self.session.is_game_over = True
+
+        self.session.update.side_effect = finish_game
+        self.flow.tick(0.1, sentinel.face)
+
+        self.assertIs(self.flow.screen, Screen.GAME_OVER)
+        self.assertEqual(self.flow.menu_index, 0)
+        self.assertIs(self.flow.session, self.session)
+        self.flow.tick(0.2, sentinel.face)
+        self.session.update.assert_called_once_with(0.1, sentinel.face)
+
+    def test_req_005_game_over_navigation_stops_at_both_ends(self):
+        """REQ-005 (AC-005-2): arrows select a game-over action without wrapping."""
+        self._reach_game_over()
+        steps = (
+            (Key.LEFT, 0),
+            (Key.RIGHT, 1),
+            (Key.DOWN, 2),
+            (Key.RIGHT, 2),
+            (Key.UP, 1),
+            (Key.LEFT, 0),
+        )
+        for key, expected in steps:
+            with self.subTest(key=key, expected=expected):
+                self.flow.handle_key(key)
+                self.assertEqual(self.flow.menu_index, expected)
+                self.assertIs(self.flow.screen, Screen.GAME_OVER)
+
+        self.camera_ready.assert_called_once_with()
+        self.session_factory.assert_called_once_with(self.params[Difficulty.NORMAL])
+
+    def test_req_005_retry_starts_fresh_session_at_same_difficulty(self):
+        """REQ-005 (AC-005-2): retry rechecks the camera and restarts the same difficulty."""
+        self._reach_game_over()
+        self.session_factory.side_effect = GameSession
+
+        self.flow.handle_key(Key.ENTER)
+
+        self.assertIs(self.flow.screen, Screen.PLAYING)
+        self.assertIs(self.flow.selected_difficulty, Difficulty.NORMAL)
+        self.assertIsNot(self.flow.session, self.session)
+        self.assertEqual(self.flow.session.life, 3)
+        self.assertEqual(self.flow.session.score, 0.0)
+        self.assertEqual(self.camera_ready.call_args_list, [call(), call()])
+        expected_call = call(self.params[Difficulty.NORMAL])
+        self.assertEqual(self.session_factory.call_args_list, [expected_call, expected_call])
+
+    def test_req_003_camera_failure_prevents_retry(self):
+        """REQ-003 (AC-003-7): retry without camera access opens the error screen."""
+        self._reach_game_over()
+        self.camera_ready.return_value = False
+
+        self.flow.handle_key(Key.ENTER)
+
+        self.assertIs(self.flow.screen, Screen.CAMERA_ERROR)
+        self.assertEqual(self.camera_ready.call_args_list, [call(), call()])
+        self.session_factory.assert_called_once_with(self.params[Difficulty.NORMAL])
+
+    def test_req_005_game_over_can_return_to_title(self):
+        """REQ-005 (AC-005-2): the title action clears the finished game and difficulty."""
+        self._reach_game_over()
+        self.flow.handle_key(Key.DOWN)
+
+        self.flow.handle_key(Key.ENTER)
+
+        self.assertIs(self.flow.screen, Screen.TITLE)
+        self.assertIsNone(self.flow.session)
+        self.assertIsNone(self.flow.selected_difficulty)
+        self.camera_ready.assert_called_once_with()
+
+    def test_req_005_game_over_can_exit_application(self):
+        """REQ-005 (AC-005-2): the exit action selects the terminal screen."""
+        self._reach_game_over()
+        self.flow.handle_key(Key.DOWN)
+        self.flow.handle_key(Key.DOWN)
+
+        self.flow.handle_key(Key.ENTER)
+
+        self.assertIs(self.flow.screen, Screen.EXITED)
+        self.camera_ready.assert_called_once_with()
+
+    def _reach_game_over(self):
+        self.flow.handle_key(Key.RIGHT)
+        self.flow.handle_key(Key.RIGHT)
+        self.flow.handle_key(Key.ENTER)
+        self.session.is_game_over = True
+        self.flow.tick(0.1, sentinel.face)
+        self.assertIs(self.flow.screen, Screen.GAME_OVER)
 
     def _start_playing(self):
         self.flow.handle_key(Key.RIGHT)

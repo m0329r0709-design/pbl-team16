@@ -1,8 +1,14 @@
+from __future__ import annotations
+
 import random
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN
+from typing import TYPE_CHECKING
 
 from .config import DifficultyParams
+
+if TYPE_CHECKING:
+    from ..vision.face_control import FaceResult
 
 
 FIELD_WIDTH = 800
@@ -13,6 +19,12 @@ CANVAS_HEIGHT = 490
 PLAYER_SIZE = 48
 ENEMY_SIZE = 40
 INITIAL_LIFE = 3
+
+PLAYER_SPEED = 0.5
+FACE_LOST_SECONDS = 1.0
+
+# 浮動小数点の微小な誤差を補正する許容値。
+TIME_EPSILON = Decimal("0.000000000001")
 
 
 @dataclass
@@ -46,7 +58,7 @@ class GameSession:
         self._rng = rng if rng is not None else random.Random()
 
         self._life = INITIAL_LIFE
-        self._score = 0.0
+        self._score = Decimal("0.0")
         self._player = Rect(
             80,
             (FIELD_HEIGHT - PLAYER_SIZE) / 2,
@@ -58,6 +70,7 @@ class GameSession:
         self._is_invincible = False
         self._player_visible = True
         self._is_face_lost = False
+        self._face_lost_duration = Decimal("0.0")
         self._is_game_over = False
 
     @property
@@ -66,7 +79,7 @@ class GameSession:
 
     @property
     def score(self) -> float:
-        return self._score
+        return float(self._score)
 
     @property
     def player(self) -> Rect:
@@ -102,13 +115,75 @@ class GameSession:
     def is_game_over(self) -> bool:
         return self._is_game_over
 
+    def update(self, dt: float, face: FaceResult) -> None:
+        """経過時間と顔検出結果に応じてゲーム状態を更新する。"""
+
+        # ゲームオーバー後は状態を更新しない。
+        if self._is_game_over:
+            return
+
+        if dt < 0:
+            raise ValueError("経過時間に負の値は指定できません。")
+
+        # dt自体は丸めず、Decimalに変換して累積する。
+        elapsed_seconds = Decimal(str(dt))
+
+        # 顔の検出状態を更新する。
+        if face.detected:
+            self._face_lost_duration = Decimal("0.0")
+            self._is_face_lost = False
+        else:
+            self._face_lost_duration += elapsed_seconds
+
+            # 累積時間が停止判定に達したかを確認する。
+            # 許容誤差は比較時だけ使用し、累積値には加算しない。
+            if (
+                self._face_lost_duration + TIME_EPSILON
+                >= Decimal(str(FACE_LOST_SECONDS))
+            ):
+                self._is_face_lost = True
+
+        # 顔を1秒以上検出できない場合はゲーム進行を停止する。
+        if self._is_face_lost:
+            return
+
+        # 経過時間をスコアに加算する。
+        self._score += elapsed_seconds
+
+        # 顔を検出できている場合だけプレイヤーを移動する。
+        if face.detected:
+            dx, dy = face.direction
+            move_distance = PLAYER_SPEED * FIELD_WIDTH * dt
+
+            self._player.x += dx * move_distance
+            self._player.y += dy * move_distance
+
+            # プレイヤーがプレイ領域からはみ出さないようにする。
+            self._player.x = max(
+                0,
+                min(self._player.x, FIELD_WIDTH - self._player.w),
+            )
+            self._player.y = max(
+                0,
+                min(self._player.y, FIELD_HEIGHT - self._player.h),
+            )
+
+        # 背景をスクロールさせる。
+        self._scroll_offset = (
+            self._scroll_offset
+            + self._params.scroll_speed * FIELD_WIDTH * dt
+        ) % FIELD_WIDTH
+
 
 def format_score(score: float) -> str:
     """スコアを小数第1位まで切り捨てて文字列にする。"""
     if score < 0:
         raise ValueError("スコアに負の値は指定できません。")
 
-    truncated = Decimal(str(score)).quantize(
+    score_decimal = Decimal(str(score))
+
+    # 境界付近の浮動小数点誤差だけを補正してから切り捨てる。
+    truncated = (score_decimal + TIME_EPSILON).quantize(
         Decimal("0.1"),
         rounding=ROUND_DOWN,
     )

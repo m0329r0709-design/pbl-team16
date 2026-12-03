@@ -152,7 +152,9 @@ class TestScreenFlow(unittest.TestCase):
         self.assertIsNone(self.flow.selected_difficulty)
 
     def test_req_005_tick_enters_game_over_after_session_update(self):
-        """REQ-005 (AC-005-1): enter game over after the last update and stop ticking."""
+        """REQ-005 (AC-005-1): after resuming from exit confirmation, the final
+        update opens game over with Retry selected and stops further updates.
+        """
         self._start_playing()
         self.flow.handle_key(Key.Q)
         self.flow.handle_key(Key.ENTER)

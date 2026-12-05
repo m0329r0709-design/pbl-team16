@@ -175,31 +175,14 @@ class GameSession:
             + self._params.scroll_speed * FIELD_WIDTH * dt
         ) % FIELD_WIDTH
 
-        # 既に出現している敵を左方向へ移動させる。
-        enemy_move_distance = self._params.enemy_speed * FIELD_WIDTH * dt
-
-        for enemy in self._enemies:
-            enemy.x -= enemy_move_distance
-
-        # 画面左端から完全に出た敵を削除する。
-        self._enemies = [
-            enemy
-            for enemy in self._enemies
-            if enemy.x + enemy.w >= 0
-        ]
-
-        # 敵の出現時間を加算する。
+        # 手順7: 敵の出現時間を加算し、出現間隔に達するたびに敵を追加する。
         self._spawn_timer += elapsed_seconds
 
         spawn_interval = Decimal(str(self._params.spawn_interval))
+        spawn_epsilon = min(TIME_EPSILON, spawn_interval * Decimal("1e-9"))
 
-        # 出現間隔に達するたびに敵を追加する。
-        while self._spawn_timer + TIME_EPSILON >= spawn_interval:
+        while self._spawn_timer + spawn_epsilon >= spawn_interval:
             self._spawn_timer -= spawn_interval
-
-            # 浮動小数点誤差による微小な負値を補正する。
-            if self._spawn_timer < 0:
-                self._spawn_timer = Decimal("0.0")
 
             enemy_y = self._rng.uniform(
                 0,
@@ -214,6 +197,23 @@ class GameSession:
                     ENEMY_SIZE,
                 )
             )
+
+            # 浮動小数点誤差でわずかに不足していた場合は残余時間を0にしてループを終える。
+            if self._spawn_timer < 0:
+                self._spawn_timer = Decimal("0.0")
+                break
+
+        # 手順8: 新しく出現した敵も含めて左方向へ移動させ、画面左端から出た敵を削除する。
+        enemy_move_distance = self._params.enemy_speed * FIELD_WIDTH * dt
+
+        for enemy in self._enemies:
+            enemy.x -= enemy_move_distance
+
+        self._enemies = [
+            enemy
+            for enemy in self._enemies
+            if enemy.x + enemy.w >= 0
+        ]
 
 
 def format_score(score: float) -> str:

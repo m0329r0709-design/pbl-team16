@@ -89,6 +89,14 @@ class ScreenFlow:
             self.menu_index = _GAME_OVER_RETRY
             self.screen = Screen.GAME_OVER
 
+    def on_camera_lost(self) -> None:
+        if self.screen in (Screen.PLAYING, Screen.CONFIRM_EXIT):
+            self.screen = Screen.CAMERA_ERROR
+
+    def close_error(self) -> None:
+        if self.screen is Screen.CAMERA_ERROR:
+            self.screen = Screen.EXITED
+
     def _start_session(self, difficulty: Difficulty) -> None:
         if not self._camera_ready():
             self.screen = Screen.CAMERA_ERROR

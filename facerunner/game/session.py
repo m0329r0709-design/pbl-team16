@@ -66,6 +66,7 @@ class GameSession:
             PLAYER_SIZE,
         )
         self._enemies: list[Rect] = []
+        self._spawn_timer = Decimal("0.0")
         self._scroll_offset = 0.0
         self._is_invincible = False
         self._player_visible = True
@@ -93,6 +94,7 @@ class GameSession:
 
     @property
     def enemies(self) -> list[Rect]:
+        """敵の矩形リストのコピーを返す。"""
         return self._enemies.copy()
 
     @property
@@ -136,7 +138,6 @@ class GameSession:
             self._face_lost_duration += elapsed_seconds
 
             # 累積時間が停止判定に達したかを確認する。
-            # 許容誤差は比較時だけ使用し、累積値には加算しない。
             if (
                 self._face_lost_duration + TIME_EPSILON
                 >= Decimal(str(FACE_LOST_SECONDS))
@@ -173,6 +174,46 @@ class GameSession:
             self._scroll_offset
             + self._params.scroll_speed * FIELD_WIDTH * dt
         ) % FIELD_WIDTH
+
+        # 手順7: 敵の出現時間を加算し、出現間隔に達するたびに敵を追加する。
+        self._spawn_timer += elapsed_seconds
+
+        spawn_interval = Decimal(str(self._params.spawn_interval))
+        spawn_epsilon = min(TIME_EPSILON, spawn_interval * Decimal("1e-9"))
+
+        while self._spawn_timer + spawn_epsilon >= spawn_interval:
+            self._spawn_timer -= spawn_interval
+
+            enemy_y = self._rng.uniform(
+                0,
+                FIELD_HEIGHT - ENEMY_SIZE,
+            )
+
+            self._enemies.append(
+                Rect(
+                    FIELD_WIDTH,
+                    enemy_y,
+                    ENEMY_SIZE,
+                    ENEMY_SIZE,
+                )
+            )
+
+            # 浮動小数点誤差でわずかに不足していた場合は残余時間を0にしてループを終える。
+            if self._spawn_timer < 0:
+                self._spawn_timer = Decimal("0.0")
+                break
+
+        # 手順8: 新しく出現した敵も含めて左方向へ移動させ、画面左端から出た敵を削除する。
+        enemy_move_distance = self._params.enemy_speed * FIELD_WIDTH * dt
+
+        for enemy in self._enemies:
+            enemy.x -= enemy_move_distance
+
+        self._enemies = [
+            enemy
+            for enemy in self._enemies
+            if enemy.x + enemy.w >= 0
+        ]
 
 
 def format_score(score: float) -> str:

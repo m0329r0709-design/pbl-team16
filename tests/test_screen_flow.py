@@ -241,6 +241,59 @@ class TestScreenFlow(unittest.TestCase):
         self.assertIs(self.flow.screen, Screen.EXITED)
         self.camera_ready.assert_called_once_with()
 
+    def test_req_003_camera_loss_during_play_stops_updates(self):
+        """REQ-003 (AC-003-7): camera loss immediately stops game updates."""
+        self._start_playing()
+
+        self.flow.on_camera_lost()
+        self.flow.tick(0.1, sentinel.face)
+
+        self.assertIs(self.flow.screen, Screen.CAMERA_ERROR)
+        self.session.update.assert_not_called()
+
+    def test_req_003_camera_loss_during_exit_confirmation_opens_error(self):
+        """REQ-003 (AC-003-7): an error takes precedence over exit confirmation."""
+        self._start_playing()
+        self.flow.handle_key(Key.Q)
+        self.assertIs(self.flow.screen, Screen.CONFIRM_EXIT)
+
+        self.flow.on_camera_lost()
+        self.flow.handle_key(Key.ENTER)
+        self.flow.tick(0.1, sentinel.face)
+
+        self.assertIs(self.flow.screen, Screen.CAMERA_ERROR)
+        self.session.update.assert_not_called()
+
+    def test_req_003_camera_loss_outside_active_game_leaves_screen_unchanged(self):
+        """REQ-003 (AC-003-7): camera loss affects only play and exit confirmation."""
+        self.flow.on_camera_lost()
+        self.assertIs(self.flow.screen, Screen.TITLE)
+        self._reach_game_over()
+
+        self.flow.on_camera_lost()
+
+        self.assertIs(self.flow.screen, Screen.GAME_OVER)
+
+    def test_req_003_closing_camera_error_exits(self):
+        """REQ-003 (AC-003-7): closing the camera error signals application exit."""
+        self.camera_ready.return_value = False
+        self._start_playing()
+        self.assertIs(self.flow.screen, Screen.CAMERA_ERROR)
+
+        self.flow.close_error()
+
+        self.assertIs(self.flow.screen, Screen.EXITED)
+
+    def test_req_003_close_error_outside_error_leaves_game_running(self):
+        """REQ-003 (AC-003-7): only closing an active camera error exits."""
+        self._start_playing()
+
+        self.flow.close_error()
+        self.flow.tick(0.1, sentinel.face)
+
+        self.assertIs(self.flow.screen, Screen.PLAYING)
+        self.session.update.assert_called_once_with(0.1, sentinel.face)
+
     def _reach_game_over(self):
         self.flow.handle_key(Key.RIGHT)
         self.flow.handle_key(Key.RIGHT)

@@ -20,8 +20,18 @@ class _LimitedRng:
         return 0.0
 
 
+class _ConstantRng:
+    """常に固定の y 座標を返すテスト用の乱数モック。"""
+
+    def __init__(self, value: float) -> None:
+        self._value = value
+
+    def uniform(self, a: float, b: float) -> float:
+        return self._value
+
+
 class TestGameSession(unittest.TestCase):
-    """REQ-003/004/008/009/010: ゲームセッションの更新を確認する。"""
+    """REQ-003/004/005/008/009/010: ゲームセッションの更新を確認する。"""
 
     def setUp(self):
         params = DifficultyParams(
@@ -370,6 +380,207 @@ class TestGameSession(unittest.TestCase):
         self.assertEqual(len(session.enemies), 2)
         self.assertAlmostEqual(session.enemies[0].x, 200.0)
         self.assertAlmostEqual(session.enemies[1].x, 776.0)
+
+    def test_REQ_004_collision_reduces_life_by_one_and_keeps_enemy(self):
+        """REQ-004 AC-004-2: 敵と衝突するとライフが1減り無敵になり、敵は消えない。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=87.5,
+            enemy_speed=0.01,
+        )
+        session = GameSession(params, rng=_ConstantRng(201.0))
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        session.update(87.5, face)
+
+        self.assertEqual(session.life, 2)
+        self.assertTrue(session.is_invincible)
+        self.assertFalse(session.is_game_over)
+        self.assertEqual(len(session.enemies), 1)
+
+    def test_REQ_004_edge_touch_does_not_reduce_life(self):
+        """REQ-004 AC-004-2: 敵と辺が接するだけでは衝突せずライフが減らない。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=87.5,
+            enemy_speed=0.01,
+        )
+        session = GameSession(params, rng=_ConstantRng(161.0))
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        session.update(87.5, face)
+
+        self.assertEqual(len(session.enemies), 1)
+        self.assertEqual(session.life, 3)
+        self.assertFalse(session.is_invincible)
+        self.assertTrue(session.player_visible)
+
+    def test_REQ_004_multiple_overlapping_enemies_reduce_life_once(self):
+        """REQ-004 AC-004-2: 1回の更新で複数の敵と重なってもライフは1しか減らない。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=0.5,
+            enemy_speed=0.875,
+        )
+        session = GameSession(params, rng=_ConstantRng(201.0))
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        session.update(1.0, face)
+
+        self.assertEqual(len(session.enemies), 2)
+        self.assertEqual(session.life, 2)
+        self.assertTrue(session.is_invincible)
+
+    def test_REQ_004_invincibility_lasts_two_seconds_and_ends(self):
+        """REQ-004 AC-004-3: 衝突後2秒間は再接触でライフが減らず、2秒経過で再度減る。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=87.5,
+            enemy_speed=0.01,
+        )
+        session = GameSession(params, rng=_ConstantRng(201.0))
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        session.update(87.5, face)
+        self.assertEqual(session.life, 2)
+        self.assertTrue(session.is_invincible)
+
+        for _ in range(19):
+            session.update(0.1, face)
+            self.assertTrue(session.is_invincible)
+            self.assertEqual(session.life, 2)
+
+        session.update(0.1, face)
+        self.assertEqual(session.life, 1)
+        self.assertTrue(session.is_invincible)
+
+    def test_REQ_004_invincibility_ends_after_sixty_30fps_frames(self):
+        """REQ-004 AC-004-3: 30fps相当の60フレーム(2秒)で無敵時間が終了し再接触する。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=87.5,
+            enemy_speed=0.01,
+        )
+        session = GameSession(params, rng=_ConstantRng(201.0))
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        session.update(87.5, face)
+        self.assertEqual(session.life, 2)
+
+        for _ in range(59):
+            session.update(1 / 30, face)
+            self.assertTrue(session.is_invincible)
+            self.assertEqual(session.life, 2)
+
+        session.update(1 / 30, face)
+        self.assertEqual(session.life, 1)
+        self.assertTrue(session.is_invincible)
+
+    def test_REQ_004_player_blinks_during_invincibility(self):
+        """REQ-004 AC-004-3: 無敵時間中は0.2秒周期で点滅し、終了後は表示に戻る。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=10.0,
+            enemy_speed=0.0875,
+        )
+        session = GameSession(params, rng=_ConstantRng(201.0))
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        self.assertTrue(session.player_visible)
+
+        session.update(10.0, face)
+        self.assertTrue(session.is_invincible)
+        self.assertTrue(session.player_visible)
+
+        expected_phases = [
+            True,   # 0.05s
+            False,  # 0.10s
+            False,  # 0.15s
+            True,   # 0.20s
+        ]
+        observed = []
+        for step in range(1, 40):
+            session.update(0.05, face)
+            self.assertTrue(session.is_invincible)
+            observed.append(session.player_visible)
+            if step <= 4:
+                self.assertEqual(session.player_visible, expected_phases[step - 1])
+
+        self.assertIn(False, observed)
+        self.assertIn(True, observed)
+        self.assertEqual(observed[-1], False)
+
+        session.update(0.05, face)
+        self.assertFalse(session.is_invincible)
+        self.assertTrue(session.player_visible)
+        self.assertEqual(session.life, 2)
+
+    def test_REQ_003_REQ_004_invincibility_pauses_during_face_lost(self):
+        """REQ-003/004: 顔未検出で停止している間は無敵時間の残りも減らない。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=87.5,
+            enemy_speed=0.01,
+        )
+        session = GameSession(params, rng=_ConstantRng(201.0))
+        detected_face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+        lost_face = FaceResult(False, None, (0, 0))
+
+        session.update(87.5, detected_face)
+        self.assertEqual(session.life, 2)
+        self.assertTrue(session.is_invincible)
+
+        session.update(1.0, lost_face)
+        session.update(3.0, lost_face)
+        self.assertTrue(session.is_face_lost)
+        self.assertTrue(session.is_invincible)
+        self.assertEqual(session.life, 2)
+
+        session.update(1.9, detected_face)
+        self.assertFalse(session.is_face_lost)
+        self.assertTrue(session.is_invincible)
+        self.assertEqual(session.life, 2)
+
+        session.update(0.1, detected_face)
+        self.assertEqual(session.life, 1)
+
+    def test_REQ_005_game_over_when_life_reaches_zero_and_stops_updates(self):
+        """REQ-005 AC-005-1: ライフが0になるとゲームオーバーになり、以降は進行しない。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=87.5,
+            enemy_speed=0.01,
+        )
+        session = GameSession(params, rng=_ConstantRng(201.0))
+        still_face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        session.update(87.5, still_face)
+        self.assertEqual(session.life, 2)
+        self.assertFalse(session.is_game_over)
+
+        session.update(2.0, still_face)
+        self.assertEqual(session.life, 1)
+        self.assertFalse(session.is_game_over)
+
+        session.update(2.0, still_face)
+        self.assertEqual(session.life, 0)
+        self.assertTrue(session.is_game_over)
+
+        score_at_game_over = session.score
+        player_at_game_over = session.player
+        enemies_at_game_over = session.enemies
+        scroll_at_game_over = session.scroll_offset
+
+        session.update(1.0, FaceResult(True, (0, 0, 10, 10), (1, 1)))
+        session.update(2.0, FaceResult(False, None, (0, 0)))
+
+        self.assertEqual(session.life, 0)
+        self.assertTrue(session.is_game_over)
+        self.assertEqual(session.score, score_at_game_over)
+        self.assertEqual(session.player, player_at_game_over)
+        self.assertEqual(session.enemies, enemies_at_game_over)
+        self.assertEqual(session.scroll_offset, scroll_at_game_over)
+        self.assertFalse(session.is_face_lost)
 
 
 class TestFormatScore(unittest.TestCase):

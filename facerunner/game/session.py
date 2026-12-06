@@ -21,7 +21,9 @@ ENEMY_SIZE = 40
 INITIAL_LIFE = 3
 
 PLAYER_SPEED = 0.5
+INVINCIBLE_SECONDS = 2.0
 FACE_LOST_SECONDS = 1.0
+BLINK_PERIOD = 0.2
 
 # 浮動小数点の微小な誤差を補正する許容値。
 TIME_EPSILON = Decimal("0.000000000001")
@@ -68,8 +70,7 @@ class GameSession:
         self._enemies: list[Rect] = []
         self._spawn_timer = Decimal("0.0")
         self._scroll_offset = 0.0
-        self._is_invincible = False
-        self._player_visible = True
+        self._invincible_remaining = Decimal("0.0")
         self._is_face_lost = False
         self._face_lost_duration = Decimal("0.0")
         self._is_game_over = False
@@ -103,11 +104,18 @@ class GameSession:
 
     @property
     def is_invincible(self) -> bool:
-        return self._is_invincible
+        return self._invincible_remaining > Decimal("0.0")
 
     @property
     def player_visible(self) -> bool:
-        return self._player_visible
+        if not self.is_invincible:
+            return True
+        invincible_elapsed = (
+            Decimal(str(INVINCIBLE_SECONDS)) - self._invincible_remaining
+        )
+        blink_period = Decimal(str(BLINK_PERIOD))
+        phase = (invincible_elapsed + TIME_EPSILON) % blink_period
+        return phase < blink_period / Decimal("2")
 
     @property
     def is_face_lost(self) -> bool:
@@ -214,6 +222,24 @@ class GameSession:
             for enemy in self._enemies
             if enemy.x + enemy.w >= 0
         ]
+
+        # 手順9: 無敵時間の残りを経過時間分だけ減らす。
+        if self._invincible_remaining > Decimal("0.0"):
+            self._invincible_remaining -= elapsed_seconds
+            if self._invincible_remaining <= TIME_EPSILON:
+                self._invincible_remaining = Decimal("0.0")
+
+        # 手順10: 無敵でなければ衝突判定を行い、接触していればライフを1減らす。
+        if not self.is_invincible and any(
+            self._player.intersects(enemy) for enemy in self._enemies
+        ):
+            self._life -= 1
+            self._invincible_remaining = Decimal(str(INVINCIBLE_SECONDS))
+
+        # 手順11: ライフが0になったらゲームオーバーにする。
+        if self._life <= 0:
+            self._life = 0
+            self._is_game_over = True
 
 
 def format_score(score: float) -> str:

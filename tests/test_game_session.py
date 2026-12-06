@@ -568,7 +568,7 @@ class TestGameSession(unittest.TestCase):
 
         score_at_game_over = session.score
         player_at_game_over = session.player
-        enemies_at_game_over = session.enemies
+        enemies_at_game_over = [(e.x, e.y, e.w, e.h) for e in session.enemies]
         scroll_at_game_over = session.scroll_offset
 
         session.update(1.0, FaceResult(True, (0, 0, 10, 10), (1, 1)))
@@ -578,7 +578,10 @@ class TestGameSession(unittest.TestCase):
         self.assertTrue(session.is_game_over)
         self.assertEqual(session.score, score_at_game_over)
         self.assertEqual(session.player, player_at_game_over)
-        self.assertEqual(session.enemies, enemies_at_game_over)
+        self.assertEqual(
+            [(e.x, e.y, e.w, e.h) for e in session.enemies],
+            enemies_at_game_over,
+        )
         self.assertEqual(session.scroll_offset, scroll_at_game_over)
         self.assertFalse(session.is_face_lost)
 

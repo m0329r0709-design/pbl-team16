@@ -585,6 +585,160 @@ class TestGameSession(unittest.TestCase):
         self.assertEqual(session.scroll_offset, scroll_at_game_over)
         self.assertFalse(session.is_face_lost)
 
+    def test_REQ_003_REQ_010_face_undetected_under_one_second_advances_world_and_collision(self):
+        """REQ-003 AC-003-3/REQ-010: 未検出1秒未満はプレイヤー移動だけ止まり、敵・背景・スコア・衝突判定は進む。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=0.5,
+            enemy_speed=1.75,
+        )
+        session = GameSession(params, rng=_ConstantRng(201.0))
+
+        session.update(0.5, FaceResult(False, None, (1, 1)))
+
+        self.assertFalse(session.is_face_lost)
+        self.assertEqual(
+            (session.player.x, session.player.y, session.player.w, session.player.h),
+            (80, 201, 48, 48),
+        )
+        self.assertAlmostEqual(session.score, 0.5)
+        self.assertAlmostEqual(session.scroll_offset, 80.0)
+        self.assertEqual(
+            [(e.x, e.y, e.w, e.h) for e in session.enemies],
+            [(100.0, 201.0, 40, 40)],
+        )
+        self.assertEqual(session.life, 2)
+        self.assertTrue(session.is_invincible)
+
+        session.update(0.4, FaceResult(False, None, (-1, -1)))
+
+        self.assertFalse(session.is_face_lost)
+        self.assertEqual(
+            (session.player.x, session.player.y, session.player.w, session.player.h),
+            (80, 201, 48, 48),
+        )
+        self.assertAlmostEqual(session.score, 0.9)
+        self.assertAlmostEqual(session.scroll_offset, 144.0)
+        self.assertEqual(session.enemies, [])
+
+    def test_REQ_003_REQ_010_face_lost_pauses_enemies_collision_and_invincibility(self):
+        """REQ-003 AC-003-3/REQ-010 AC-010-3: 未検出1秒以上で敵の出現・移動・衝突判定・背景・スコアがすべて止まる。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=1.0,
+            enemy_speed=0.84,
+        )
+        session = GameSession(params, rng=_ConstantRng(201.0))
+        detected_face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+        lost_face = FaceResult(False, None, (0, 0))
+
+        session.update(1.0, detected_face)
+        enemies_before_pause = [(e.x, e.y, e.w, e.h) for e in session.enemies]
+        player_before_pause = (
+            session.player.x,
+            session.player.y,
+            session.player.w,
+            session.player.h,
+        )
+
+        self.assertEqual(enemies_before_pause, [(128.0, 201.0, 40, 40)])
+        self.assertEqual(session.life, 3)
+        self.assertFalse(session.is_invincible)
+
+        session.update(1.0, lost_face)
+        session.update(2.0, lost_face)
+
+        self.assertTrue(session.is_face_lost)
+        self.assertAlmostEqual(session.score, 1.0)
+        self.assertAlmostEqual(session.scroll_offset, 160.0)
+        self.assertEqual(session.life, 3)
+        self.assertFalse(session.is_invincible)
+        self.assertEqual(
+            [(e.x, e.y, e.w, e.h) for e in session.enemies],
+            enemies_before_pause,
+        )
+        self.assertEqual(
+            (session.player.x, session.player.y, session.player.w, session.player.h),
+            player_before_pause,
+        )
+
+    def test_REQ_003_REQ_010_face_lost_requires_consecutive_one_second(self):
+        """REQ-003 AC-003-3: 1秒未満の未検出後に再検出されると未検出時間がリセットされる。"""
+        detected_face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+        lost_face = FaceResult(False, None, (0, 0))
+
+        self.session.update(0.7, lost_face)
+        self.assertFalse(self.session.is_face_lost)
+
+        self.session.update(0.1, detected_face)
+        self.assertFalse(self.session.is_face_lost)
+
+        self.session.update(0.7, lost_face)
+        self.assertFalse(self.session.is_face_lost)
+        self.assertAlmostEqual(self.session.score, 1.5)
+
+        self.session.update(0.3, lost_face)
+        self.assertTrue(self.session.is_face_lost)
+        self.assertAlmostEqual(self.session.score, 1.5)
+
+    def test_REQ_003_REQ_010_resume_continues_from_paused_state(self):
+        """REQ-003 AC-003-8/REQ-010 AC-010-3: 再検出で停止時点の状態と出現タイマーから進行を再開する。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=2.0,
+            enemy_speed=0.3,
+        )
+        session = GameSession(params, rng=_ConstantRng(201.0))
+        lost_face = FaceResult(False, None, (0, 0))
+
+        session.update(1.5, FaceResult(True, (0, 0, 10, 10), (1, 0)))
+        self.assertEqual(
+            (session.player.x, session.player.y, session.player.w, session.player.h),
+            (680.0, 201.0, 48, 48),
+        )
+        self.assertAlmostEqual(session.score, 1.5)
+        self.assertAlmostEqual(session.scroll_offset, 240.0)
+        self.assertEqual(session.enemies, [])
+
+        session.update(1.0, lost_face)
+        session.update(3.0, lost_face)
+        self.assertTrue(session.is_face_lost)
+
+        session.update(0.4, FaceResult(True, (0, 0, 10, 10), (0, -1)))
+        self.assertFalse(session.is_face_lost)
+        self.assertAlmostEqual(session.score, 1.9)
+        self.assertEqual(
+            (session.player.x, session.player.y, session.player.w, session.player.h),
+            (680.0, 41.0, 48, 48),
+        )
+        self.assertAlmostEqual(session.scroll_offset, 304.0)
+        self.assertEqual(session.enemies, [])
+
+        session.update(0.1, FaceResult(True, (0, 0, 10, 10), (0, 0)))
+        self.assertAlmostEqual(session.score, 2.0)
+        self.assertAlmostEqual(session.scroll_offset, 320.0)
+        self.assertEqual(
+            [(e.x, e.y, e.w, e.h) for e in session.enemies],
+            [(776.0, 201.0, 40, 40)],
+        )
+
+        session.update(1.0, lost_face)
+        session.update(1.0, lost_face)
+        self.assertTrue(session.is_face_lost)
+        self.assertEqual(
+            [(e.x, e.y, e.w, e.h) for e in session.enemies],
+            [(776.0, 201.0, 40, 40)],
+        )
+
+        session.update(0.5, FaceResult(True, (0, 0, 10, 10), (0, 0)))
+        self.assertFalse(session.is_face_lost)
+        self.assertAlmostEqual(session.score, 2.5)
+        self.assertAlmostEqual(session.scroll_offset, 400.0)
+        self.assertEqual(
+            [(e.x, e.y, e.w, e.h) for e in session.enemies],
+            [(656.0, 201.0, 40, 40)],
+        )
+
 
 class TestFormatScore(unittest.TestCase):
     """REQ-010: スコアの表示形式を確認する。"""

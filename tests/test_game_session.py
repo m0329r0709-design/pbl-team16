@@ -1,3 +1,4 @@
+import random
 import unittest
 
 from facerunner.game.config import DifficultyParams
@@ -5,8 +6,22 @@ from facerunner.game.session import GameSession, format_score
 from facerunner.vision.face_control import FaceResult
 
 
+class _LimitedRng:
+    """uniform の呼び出し回数を制限するテスト用の乱数モック。"""
+
+    def __init__(self, limit: int) -> None:
+        self.calls = 0
+        self._limit = limit
+
+    def uniform(self, a: float, b: float) -> float:
+        self.calls += 1
+        if self.calls > self._limit:
+            raise RuntimeError("spawn loop exceeded call limit")
+        return 0.0
+
+
 class TestGameSession(unittest.TestCase):
-    """REQ-003/004/008/010: ゲームセッションの更新を確認する。"""
+    """REQ-003/004/008/009/010: ゲームセッションの更新を確認する。"""
 
     def setUp(self):
         params = DifficultyParams(
@@ -14,7 +29,7 @@ class TestGameSession(unittest.TestCase):
             spawn_interval=2.0,
             enemy_speed=0.3,
         )
-        self.session = GameSession(params)
+        self.session = GameSession(params, rng=random.Random(23))
 
     def test_REQ_004_initial_state(self):
         """REQ-004: 初期ライフ、スコア、敵、プレイヤー位置を確認する。"""
@@ -197,6 +212,164 @@ class TestGameSession(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             self.session.update(-0.1, face)
+
+    def test_REQ_009_enemy_does_not_spawn_before_interval(self):
+        """REQ-009: 出現間隔に達する前は敵が出現しない。"""
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        self.session.update(1.9, face)
+
+        self.assertEqual(self.session.enemies, [])
+
+    def test_REQ_009_enemy_spawns_at_right_edge_after_interval(self):
+        """REQ-009 AC-009-1: 出現間隔に達すると画面右端(x=800)に生成され、同フレームで左へ移動する。"""
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        self.session.update(2.0, face)
+
+        enemies = self.session.enemies
+
+        self.assertEqual(len(enemies), 1)
+        # x=800 に生成されたあと、同じ update(2.0) 内で 0.3 * 800 * 2.0 = 480 移動する。
+        self.assertAlmostEqual(enemies[0].x, 320.0)
+        self.assertAlmostEqual(
+            enemies[0].y,
+            random.Random(23).uniform(0, 410),
+        )
+        self.assertEqual(enemies[0].w, 40)
+        self.assertEqual(enemies[0].h, 40)
+
+    def test_REQ_009_enemy_moves_left_at_configured_speed(self):
+        """REQ-009 AC-009-2: 敵が設定された速度で左方向へ移動する。"""
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        self.session.update(2.0, face)
+        self.session.update(0.5, face)
+
+        enemies = self.session.enemies
+
+        self.assertEqual(len(enemies), 1)
+        self.assertAlmostEqual(enemies[0].x, 200.0)
+
+    def test_REQ_009_enemy_spawns_at_each_interval(self):
+        """REQ-009: 出現間隔ごとに敵が追加される。"""
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        self.session.update(1.0, face)
+        self.session.update(1.0, face)
+        self.session.update(1.0, face)
+        self.session.update(1.0, face)
+
+        enemies = self.session.enemies
+
+        self.assertEqual(len(enemies), 2)
+        self.assertAlmostEqual(enemies[0].x, 80.0)
+        self.assertAlmostEqual(enemies[1].x, 560.0)
+
+    def test_REQ_009_enemy_disappears_after_leaving_left_edge(self):
+        """REQ-009 AC-009-2: 敵が画面左端から完全に出ると消滅する。"""
+        params = DifficultyParams(
+            scroll_speed=0.5,
+            spawn_interval=10.0,
+            enemy_speed=0.3,
+        )
+        session = GameSession(params, rng=random.Random(23))
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        session.update(9.0, face)
+        session.update(1.0, face)
+        self.assertEqual(len(session.enemies), 1)
+        self.assertAlmostEqual(session.enemies[0].x, 560.0)
+
+        # x=-40 (x+w=0) の時点ではまだ画面左端に接しているため消えない。
+        session.update(2.5, face)
+        self.assertEqual(len(session.enemies), 1)
+        self.assertAlmostEqual(session.enemies[0].x, -40.0)
+
+        # 左端から完全に出ると (x+w<0) 消滅する。
+        session.update(0.1, face)
+
+        self.assertEqual(session.enemies, [])
+
+    def test_REQ_009_enemy_moves_on_spawn_frame_normal_difficulty(self):
+        """REQ-009 AC-009-1/AC-009-2: 難易度「ふつう」で出現したフレームに新しい敵も移動する。"""
+        params = DifficultyParams(
+            scroll_speed=0.20,
+            spawn_interval=2.0,
+            enemy_speed=0.30,
+        )
+        session = GameSession(params, rng=random.Random(23))
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        for _ in range(19):
+            session.update(0.1, face)
+            self.assertEqual(session.enemies, [])
+
+        session.update(0.1, face)
+
+        enemies = session.enemies
+        self.assertEqual(len(enemies), 1)
+        self.assertAlmostEqual(enemies[0].x, 776.0)
+
+    def test_REQ_009_zero_dt_with_tiny_spawn_interval_does_not_spawn(self):
+        """REQ-009 AC-009-1: 極小の出現間隔でも経過時間ゼロの初回更新では敵が出現せず戻る。"""
+        params = DifficultyParams(
+            scroll_speed=0.20,
+            spawn_interval=1e-12,
+            enemy_speed=0.30,
+        )
+        rng = _LimitedRng(limit=10)
+        session = GameSession(params, rng=rng)
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        session.update(0.0, face)
+
+        self.assertEqual(rng.calls, 0)
+        self.assertEqual(session.enemies, [])
+
+    def test_REQ_009_tiny_spawn_interval_terminates_after_exact_elapsed(self):
+        """REQ-009 AC-009-1: 極小の出現間隔で経過時間が間隔と等しいとき1体だけ出現して終了する。"""
+        params = DifficultyParams(
+            scroll_speed=0.20,
+            spawn_interval=1e-12,
+            enemy_speed=0.30,
+        )
+        rng = _LimitedRng(limit=10)
+        session = GameSession(params, rng=rng)
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        session.update(1e-12, face)
+
+        self.assertEqual(rng.calls, 1)
+        self.assertEqual(len(session.enemies), 1)
+
+    def test_REQ_009_remaining_spawn_time_carries_over(self):
+        """REQ-009 AC-009-1: 出現間隔を超過して余った時間が次の出現判定に引き継がれる。"""
+        params = DifficultyParams(
+            scroll_speed=0.20,
+            spawn_interval=2.0,
+            enemy_speed=0.30,
+        )
+        session = GameSession(params, rng=random.Random(23))
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        session.update(1.5, face)
+        self.assertEqual(session.enemies, [])
+
+        # 累計2.5秒で1体目が出現し、余り0.5秒が引き継がれる。
+        session.update(1.0, face)
+        self.assertEqual(len(session.enemies), 1)
+        self.assertAlmostEqual(session.enemies[0].x, 560.0)
+
+        # 0.5 + 1.4 = 1.9秒ではまだ2体目は出現しない。
+        session.update(1.4, face)
+        self.assertEqual(len(session.enemies), 1)
+
+        # 1.9 + 0.1 = 2.0秒に達した時点で2体目が出現し、同フレームで移動する。
+        session.update(0.1, face)
+        self.assertEqual(len(session.enemies), 2)
+        self.assertAlmostEqual(session.enemies[0].x, 200.0)
+        self.assertAlmostEqual(session.enemies[1].x, 776.0)
 
 
 class TestFormatScore(unittest.TestCase):

@@ -586,7 +586,7 @@ class TestGameSession(unittest.TestCase):
         self.assertFalse(session.is_face_lost)
 
     def test_REQ_003_REQ_010_face_undetected_under_one_second_advances_world_and_collision(self):
-        """REQ-003 AC-003-3/REQ-010: 未検出1秒未満はプレイヤー移動だけ止まり、敵・背景・スコア・衝突判定は進む。"""
+        """REQ-003 AC-003-3/REQ-010 AC-010-2: 未検出1秒未満はプレイヤー移動だけ止まり、敵・背景・スコア・衝突判定は進む。"""
         params = DifficultyParams(
             scroll_speed=0.2,
             spawn_interval=0.5,
@@ -621,7 +621,7 @@ class TestGameSession(unittest.TestCase):
         self.assertAlmostEqual(session.scroll_offset, 144.0)
         self.assertEqual(session.enemies, [])
 
-    def test_REQ_003_REQ_010_face_lost_pauses_enemies_collision_and_invincibility(self):
+    def test_REQ_003_REQ_010_face_lost_pauses_enemies_and_collision(self):
         """REQ-003 AC-003-3/REQ-010 AC-010-3: 未検出1秒以上で敵の出現・移動・衝突判定・背景・スコアがすべて止まる。"""
         params = DifficultyParams(
             scroll_speed=0.2,

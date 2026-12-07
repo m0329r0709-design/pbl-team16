@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import logging
 from time import perf_counter
 from typing import TYPE_CHECKING
 
+import cv2
 from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtGui import QImage, QKeyEvent, QPixmap
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
@@ -17,6 +19,7 @@ if TYPE_CHECKING:
     from facerunner.vision.face_control import FaceController
 
 
+_LOGGER = logging.getLogger(__name__)
 _QT_KEYS = {
     Qt.Key_Up: Key.UP,
     Qt.Key_Down: Key.DOWN,
@@ -63,6 +66,7 @@ class MainWindow(QMainWindow):
         self._camera = camera
         self._controller = controller
         self._last_play_tick: float | None = None
+        self._frame_update_failed = False
         self.loop_count = 0
         self.play_seconds = 0.0
 
@@ -114,6 +118,17 @@ class MainWindow(QMainWindow):
         event.accept()
 
     def _update_frame(self) -> None:
+        try:
+            self._process_frame()
+        except Exception:
+            # Keep the previous image and let the timer try again.
+            if not self._frame_update_failed:
+                _LOGGER.exception("Failed to update the game frame")
+            self._frame_update_failed = True
+        else:
+            self._frame_update_failed = False
+
+    def _process_frame(self) -> None:
         screen = self._flow.screen
         if screen not in _CAMERA_SCREENS:
             self._last_play_tick = None
@@ -142,8 +157,9 @@ class MainWindow(QMainWindow):
             return
 
         canvas = render_field(session, frame, face.box)
-        height, width = canvas.shape[:2]
-        image = QImage(canvas.data, width, height, canvas.strides[0], QImage.Format_BGR888)
+        rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
+        height, width = rgb.shape[:2]
+        image = QImage(rgb.data, width, height, rgb.strides[0], QImage.Format_RGB888)
         self._play_page.setPixmap(QPixmap.fromImage(image.copy()))
 
     def _refresh_screen(self) -> None:

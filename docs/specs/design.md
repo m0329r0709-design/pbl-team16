@@ -1,6 +1,6 @@
 # 設計書: フェイスランナー
 
-- バージョン: v0.5
+- バージョン: v0.6
 - 対応する要求仕様書: docs/specs/requirements.md v1.1
 
 > 前提: 言語は Python 3.10 以上、ライブラリは OpenCV・NumPy・PyQt5 とする（AGENTS.md の例のとおり。AGENTS.md の〈 〉が未記入のため、チームで確定させること）。標準ライブラリ（random, json, enum, dataclasses, time, pathlib など）は使ってよいものとする。
@@ -159,7 +159,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - `cascade_path` が None のときは OpenCV 付属の `cv2.data.haarcascades + "haarcascade_frontalface_default.xml"` を使う。
   - `detect(frame)`: BGR, uint8, (h, w, 3) の画像を受け取り、内部でグレースケール化し、CLAHE（`clipLimit=2.0`, `tileGridSize=(8, 8)`）でコントラストを補正してから検出した顔の枠のリストを返す（順序は不定）。顔がなければ空リスト。CLAHE は暗い条件（モニタの光だけ）の画像でも顔の明暗差を出すために入れる。
   - 検出パラメータの値は、AC-003-2（20枚中16枚以上）と NFR-001（15fps以上）を満たすように実装時に調整し、決めた値を本書に追記する。
-  - 決めた値（T-007、2026-12-07）: `scale_factor=1.1`, `min_neighbors=3`, `min_size=(60, 60)`。`data/test_images/faces/` の20枚で 17/20（bright_near 5/5, bright_far 3/5, dark_near 5/5, dark_far 4/5）。1920×1080 の画像1枚の `FaceController.process` が約25ms（約40fps）。CLAHE なしでは、パラメータをどう変えても最高 14/20 だった。
+  - 決めた値（T-007、2026-12-07）: `scale_factor=1.1`, `min_neighbors=3`, `min_size=(60, 60)`。`data/test_images/faces/` の20枚（T-006 で bright_near_05 を別カットに差し替えた後）で 16/20 で合格（bright_near 4/5, bright_far 3/5, dark_near 5/5, dark_far 4/5。合格基準ちょうどで余裕はない）。1920×1080 の画像1枚の `FaceController.process` が約25ms（約40fps）。CLAHE なしでは、同じ20枚で `scale_factor` 1.05〜1.3・`min_neighbors` 2〜8・`min_size` 30〜160 を試して最高 15/20（`scale_factor=1.1`, `min_neighbors=2`）だった。
 - 事前条件 / 事後条件: `frame` は 3チャンネル uint8。返す枠はすべて画像内に収まる。
 - 例外: モデルファイルを読めないとき `FaceDetectorError` を送出する（コンストラクタで）。`frame` の形式が違うとき `ValueError`。
 - 担当者: 堀田
@@ -462,3 +462,4 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 | v0.3 | 2026-12-01 | M1・M2を堀田、M3・M4を渡部、M5を田村に割り当て、公開インタフェース・結合・検証の担当を明記 |
 | v0.4 | 2026-12-01 | requirements.md v1.1（Q-35）に合わせ、7章のテスト画像の撮影者・置き場所（リポジトリ外、`answers.json` のみリポジトリに入れる）と8章の対応表を更新 |
 | v0.5 | 2026-12-07 | T-007 の測定結果をもとに DES-002 を変更。検出前に CLAHE でコントラストを補正し、検出パラメータの既定値を `min_neighbors=3`・`min_size=(60, 60)` に決めて追記 |
+| v0.6 | 2026-12-07 | T-006 で bright_near_05 を別カットに差し替えた20枚で再測定し、DES-002 の測定結果を 16/20、CLAHE なしの最高を 15/20 に更新（パラメータは変更なし） |

@@ -1,13 +1,13 @@
 # トレーサビリティ表: 〈アプリ名〉
 
-- バージョン: v0.2
+- バージョン: v0.3
 - 作成日: 2026-12-07
-- 対応: requirements.md v1.1 / design.md v0.5 / tasks.md v0.3
+- 対応: requirements.md v1.1 / design.md v0.6 / tasks.md v0.3
 
 | REQ / NFR | AC | DES | タスク | 担当者 | テスト関数 / 手動テストNo | 変更要求 |
 |-----------|----|-----|--------|--------|---------------------------|----------|
 | REQ-001 | AC-001-1 | DES-001 | T-001 | | test_req_001_... | |
-| REQ-003 | AC-003-2 | DES-002, DES-003, DES-005 | T-005, T-006, T-007 | 堀田 | test_req_003_ac_003_2_detects_16_of_20_faces（T-006: `data/test_images/faces/answers.json` に20枚の顔中心を記録。画像はリポジトリ外。T-007 の結果: 17/20 で合格。bright_near 5/5, bright_far 3/5, dark_near 5/5, dark_far 4/5） | |
+| REQ-003 | AC-003-2 | DES-002, DES-003, DES-005 | T-005, T-006, T-007 | 堀田 | test_req_003_ac_003_2_detects_16_of_20_faces（T-006: `data/test_images/faces/answers.json` に20枚の顔中心を記録。画像はリポジトリ外。T-007 の結果（bright_near_05 差し替え後の20枚）: 16/20 で合格。bright_near 4/5, bright_far 3/5, dark_near 5/5, dark_far 4/5） | |
 | | | | | | | |
 
 ## 抜け・食い違いの確認
@@ -21,3 +21,4 @@
 |------------|------|----------|
 | v0.1 | 2026-12-07 | T-006 で AC-003-2 のテスト画像の正解データ（answers.json）を作成し、対応を記入 |
 | v0.2 | 2026-12-07 | T-007 で AC-003-2 の精度を測定し、条件別の結果を記入。design.md v0.5 に対応 |
+| v0.3 | 2026-12-07 | T-006 で bright_near_05 を別カットに差し替えた20枚で再測定し、T-007 の結果を 16/20 に更新。design.md v0.6 に対応 |

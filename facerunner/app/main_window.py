@@ -94,6 +94,7 @@ class MainWindow(QMainWindow):
         self._frame_update_failed = False
         self._camera_error_dialog: QMessageBox | None = None
         self._closing = False
+        self._play_time_checkpoint: float | None = None
         self.loop_count = 0
         self.play_seconds = 0.0
 
@@ -198,6 +199,8 @@ class MainWindow(QMainWindow):
         dt = 0.0
         if screen is Screen.PLAYING:
             now = perf_counter()
+            self.loop_count += 1
+            self._record_play_time(now, playing=True)
             if self._last_play_tick is not None:
                 dt = min(now - self._last_play_tick, _MAX_FRAME_DT)
             self._last_play_tick = now
@@ -263,12 +266,23 @@ class MainWindow(QMainWindow):
         """REQ-003 AC-003-7: release the camera also on window close (X)."""
         if not self._closing:
             self._closing = True
+            if self._play_time_checkpoint is not None:
+                self._record_play_time(perf_counter(), playing=False)
             self._timer.stop()
             self._camera.release()
         super().closeEvent(event)
 
+    def _record_play_time(self, now: float, *, playing: bool) -> None:
+        """NFR-001: keep elapsed play time independent of the capped game dt."""
+        if self._play_time_checkpoint is not None:
+            self.play_seconds += now - self._play_time_checkpoint
+        self._play_time_checkpoint = now if playing else None
+
     def _refresh_screen(self) -> None:
         screen = self._flow.screen
+        playing = screen is Screen.PLAYING
+        if playing != (self._play_time_checkpoint is not None):
+            self._record_play_time(perf_counter(), playing=playing)
         if screen is Screen.TITLE:
             difficulty = self._flow.selected_difficulty
             selected_index = None if difficulty is None else _DIFFICULTIES.index(difficulty)

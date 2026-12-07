@@ -24,7 +24,7 @@ _QT_KEYS = {
     Qt.Key_Return: Key.ENTER,
     Qt.Key_Q: Key.Q,
 }
-_DIFFICULTIES = tuple(Difficulty)
+_DIFFICULTIES = (Difficulty.EASY, Difficulty.NORMAL, Difficulty.HARD)
 _MENU_STYLE = """
     QWidget#titlePage, QLabel#playPage { background-color: #1c2640; }
     QWidget#gameOverPage { background-color: #191919; }

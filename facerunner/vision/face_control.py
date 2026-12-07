@@ -33,8 +33,9 @@ class FaceDetector:
     """Haar Cascade で BGR 画像から顔の検出枠を求める（DES-002）。REQ-003 AC-003-2"""
 
     def __init__(self, cascade_path: str | None = None,
-                 scale_factor: float = 1.1, min_neighbors: int = 5,
-                 min_size: tuple[int, int] = (30, 30)) -> None:
+                 scale_factor: float = 1.1, min_neighbors: int = 3,
+                 min_size: tuple[int, int] = (60, 60)) -> None:
+        # 既定値は T-007 で AC-003-2（20枚中16枚以上）と NFR-001（15fps以上）を満たすように決めた（設計書 DES-002）
         # 既定パスの取得から分類器の生成までをモデル読み込みとして扱う。
         try:
             if cascade_path is None:
@@ -47,6 +48,8 @@ class FaceDetector:
         if failed:
             raise FaceDetectorError(f"cannot load face model: {cascade_path}")
         self._classifier = classifier
+        # 暗い画像でも顔の明暗差が出るように、検出前に CLAHE でコントラストを補正する（DES-002）
+        self._clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         self._scale_factor = scale_factor
         self._min_neighbors = min_neighbors
         self._min_size = min_size
@@ -59,7 +62,7 @@ class FaceDetector:
         if (not isinstance(frame, np.ndarray) or frame.dtype != np.uint8
                 or frame.ndim != 3 or frame.shape[2] != 3 or frame.size == 0):
             raise ValueError("frame must be a non-empty uint8 array of shape (h, w, 3)")
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gray = self._clahe.apply(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
         found = self._classifier.detectMultiScale(
             gray, scaleFactor=self._scale_factor,
             minNeighbors=self._min_neighbors, minSize=self._min_size)

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+from time import perf_counter
 from typing import TYPE_CHECKING
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QKeyEvent
+from PyQt5.QtCore import QTimer, Qt
+from PyQt5.QtGui import QImage, QKeyEvent, QPixmap
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
 
 from facerunner.app.screen_flow import Key, Screen, ScreenFlow
 from facerunner.game.config import Difficulty
 from facerunner.game.session import CANVAS_HEIGHT, CANVAS_WIDTH, format_score
+from facerunner.ui.renderer import render_field
 
 if TYPE_CHECKING:
     from facerunner.vision.camera import Camera
@@ -25,6 +27,9 @@ _QT_KEYS = {
     Qt.Key_Q: Key.Q,
 }
 _DIFFICULTIES = (Difficulty.EASY, Difficulty.NORMAL, Difficulty.HARD)
+_FRAME_INTERVAL_MS = 16
+_MAX_FRAME_DT = 0.1
+_CAMERA_SCREENS = (Screen.PLAYING, Screen.CONFIRM_EXIT)
 _MENU_STYLE = """
     QWidget#titlePage, QLabel#playPage { background-color: #1c2640; }
     QWidget#gameOverPage { background-color: #191919; }
@@ -50,13 +55,14 @@ _MENU_STYLE = """
 
 
 class MainWindow(QMainWindow):
-    """DES-013: display the menus and pass keyboard input to ScreenFlow."""
+    """DES-013: display menus and connect camera frames to the game loop."""
 
     def __init__(self, flow: ScreenFlow, camera: Camera, controller: FaceController) -> None:
         super().__init__()
         self._flow = flow
         self._camera = camera
         self._controller = controller
+        self._last_play_tick: float | None = None
         self.loop_count = 0
         self.play_seconds = 0.0
 
@@ -90,15 +96,55 @@ class MainWindow(QMainWindow):
         self._pages.addWidget(self._play_page)
         self._refresh_screen()
 
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._update_frame)
+        self._timer.start(_FRAME_INTERVAL_MS)
+
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key = _QT_KEYS.get(event.key())
         if key is None:
             event.ignore()
             return
 
+        previous_screen = self._flow.screen
         self._flow.handle_key(key)
+        if self._flow.screen is not previous_screen:
+            self._last_play_tick = None
         self._refresh_screen()
         event.accept()
+
+    def _update_frame(self) -> None:
+        screen = self._flow.screen
+        if screen not in _CAMERA_SCREENS:
+            self._last_play_tick = None
+            return
+
+        dt = 0.0
+        if screen is Screen.PLAYING:
+            now = perf_counter()
+            if self._last_play_tick is not None:
+                dt = min(now - self._last_play_tick, _MAX_FRAME_DT)
+            self._last_play_tick = now
+        else:
+            self._last_play_tick = None
+
+        frame = self._camera.read()
+        if frame is None:
+            self._flow.on_camera_lost()
+            self._refresh_screen()
+            return
+
+        face = self._controller.process(frame)
+        self._flow.tick(dt, face)
+        session = self._flow.session
+        if self._flow.screen not in _CAMERA_SCREENS or session is None:
+            self._refresh_screen()
+            return
+
+        canvas = render_field(session, frame, face.box)
+        height, width = canvas.shape[:2]
+        image = QImage(canvas.data, width, height, canvas.strides[0], QImage.Format_BGR888)
+        self._play_page.setPixmap(QPixmap.fromImage(image.copy()))
 
     def _refresh_screen(self) -> None:
         screen = self._flow.screen
@@ -114,7 +160,7 @@ class MainWindow(QMainWindow):
                 self._final_score.setText(f"最終スコア  {format_score(session.score)} 秒")
             self._highlight_choice(self._game_over_choices, self._flow.menu_index)
             self._pages.setCurrentWidget(self._game_over_page)
-        elif screen in (Screen.PLAYING, Screen.CONFIRM_EXIT):
+        elif screen in _CAMERA_SCREENS:
             self._pages.setCurrentWidget(self._play_page)
 
     def _add_menu_page(self, object_name: str) -> tuple[QWidget, QVBoxLayout]:

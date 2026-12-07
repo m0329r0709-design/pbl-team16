@@ -1,6 +1,7 @@
-"""T-014 背景・キャラクター・HUDの描画（DES-010）の単体テスト。
+"""T-014/T-015 ゲーム画面描画（DES-010）の単体テスト。
 
-対応REQ: REQ-004（AC-004-1〜3）, REQ-008（AC-008-1）, REQ-009, REQ-010（AC-010-2）, REQ-011（AC-011-1）
+対応REQ: REQ-003（AC-003-6）, REQ-004（AC-004-1〜3）,
+REQ-008（AC-008-1）, REQ-009, REQ-010（AC-010-2）, REQ-011（AC-011-1）
 """
 
 import unittest
@@ -47,7 +48,7 @@ def _pixel(canvas: np.ndarray, x: int, y: int) -> tuple[int, int, int]:
 
 
 class TestRenderField(unittest.TestCase):
-    """REQ-004/008/009/010/011: ゲーム画面描画を確認する。"""
+    """REQ-003/004/008/009/010/011: ゲーム画面描画を確認する。"""
 
     def setUp(self) -> None:
         self.params = DifficultyParams(
@@ -83,7 +84,11 @@ class TestRenderField(unittest.TestCase):
 
         # 1回衝突してライフを 3 -> 2 に減らす。
         still_face = FaceResult(True, (0, 0, 10, 10), (0, 0))
-        params = DifficultyParams(scroll_speed=0.2, spawn_interval=87.5, enemy_speed=0.01)
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=87.5,
+            enemy_speed=0.01,
+        )
         session = GameSession(params, rng=_ConstantRng(201.0))
         session.update(87.5, still_face)
         self.assertEqual(session.life, 2)
@@ -138,6 +143,7 @@ class TestRenderField(unittest.TestCase):
     def test_REQ_004_player_rendered_at_offset_and_hidden_when_blinking(self):
         """REQ-004 AC-004-3: プレイヤーをHUD下に青い四角で描き、点滅非表示時は描かない。"""
         canvas_initial = render_field(self.session, None, None)
+
         # 初期位置 (80, 201) -> 描画位置 x=[80, 128), y=[241, 289)
         self.assertEqual(_pixel(canvas_initial, 80, 241), PLAYER_COLOR)
         self.assertEqual(_pixel(canvas_initial, 104, 265), PLAYER_COLOR)
@@ -147,7 +153,11 @@ class TestRenderField(unittest.TestCase):
         self.assertEqual(_pixel(canvas_initial, 104, 240), SKY_COLOR)
 
         # 衝突させて 0.1 秒進め、player_visible=False（点滅非表示）にする。
-        params = DifficultyParams(scroll_speed=0.2, spawn_interval=10.0, enemy_speed=0.0875)
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=10.0,
+            enemy_speed=0.0875,
+        )
         session = GameSession(params, rng=_ConstantRng(201.0))
         still_face = FaceResult(True, (0, 0, 10, 10), (0, 0))
         session.update(10.0, still_face)
@@ -169,6 +179,7 @@ class TestRenderField(unittest.TestCase):
         )
 
         canvas = render_field(self.session, None, None)
+
         # 描画範囲 x=[200, 240), y=[140, 180) の中心は紫、四隅は空色（ひし形）。
         self.assertEqual(_pixel(canvas, 219, 159), ENEMY_COLOR)
         self.assertEqual(_pixel(canvas, 200, 140), SKY_COLOR)
@@ -177,7 +188,11 @@ class TestRenderField(unittest.TestCase):
         self.assertEqual(_pixel(canvas, 239, 179), SKY_COLOR)
 
         # 左端に一部はみ出した敵（x=-20）もエラーなく描画範囲だけ描かれる。
-        params = DifficultyParams(scroll_speed=0.2, spawn_interval=1.0, enemy_speed=1.025)
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=1.0,
+            enemy_speed=1.025,
+        )
         edge_session = GameSession(params, rng=_ConstantRng(100.0))
         edge_session.update(1.0, FaceResult(True, (0, 0, 10, 10), (0, 0)))
         self.assertEqual(len(edge_session.enemies), 1)
@@ -226,6 +241,60 @@ class TestRenderField(unittest.TestCase):
         self.assertEqual(self.session.player_visible, visible_before)
         self.assertEqual(self.session.is_face_lost, face_lost_before)
         self.assertEqual(self.session.is_game_over, game_over_before)
+
+    # T-015: カメラプレビューと顔枠の描画テスト
+
+    def test_REQ_003_camera_preview_displayed_at_bottom_right(self):
+        """REQ-003 AC-003-6: カメラ画像を右下に200x150で表示する。"""
+        camera_frame = np.zeros((300, 400, 3), dtype=np.uint8)
+        camera_frame[:] = (10, 20, 30)
+
+        canvas = render_field(self.session, camera_frame, None)
+
+        preview = canvas[
+            CANVAS_HEIGHT - 150:CANVAS_HEIGHT,
+            CANVAS_WIDTH - 200:CANVAS_WIDTH,
+        ]
+        self.assertEqual(preview.shape, (150, 200, 3))
+        self.assertTrue(np.all(preview == (10, 20, 30)))
+
+    def test_REQ_003_face_box_scaled_and_drawn_in_green(self):
+        """REQ-003 AC-003-6: 顔枠をプレビューの縮小率に合わせて描画する。"""
+        camera_frame = np.zeros((300, 400, 3), dtype=np.uint8)
+        camera_frame[:] = (10, 20, 30)
+        face_box = (100, 60, 80, 60)
+
+        canvas = render_field(self.session, camera_frame, face_box)
+
+        # 400x300から200x150への縮小率は縦横ともに0.5。
+        # プレビュー左上(600, 340)に縮小後の顔枠(50, 30)を加える。
+        self.assertEqual(_pixel(canvas, 650, 370), (0, 255, 0))
+
+    def test_REQ_003_camera_preview_displayed_without_face_box(self):
+        """REQ-003 AC-003-6: 顔未検出でもカメラ画像を表示する。"""
+        camera_frame = np.zeros((300, 400, 3), dtype=np.uint8)
+        camera_frame[:] = (10, 20, 30)
+
+        canvas = render_field(self.session, camera_frame, None)
+
+        self.assertEqual(_pixel(canvas, 610, 350), (10, 20, 30))
+
+    def test_REQ_003_render_field_does_not_mutate_camera_frame(self):
+        """REQ-003 AC-003-6: 描画しても入力カメラ画像を変更しない。"""
+        camera_frame = np.zeros((300, 400, 3), dtype=np.uint8)
+        camera_frame[:] = (10, 20, 30)
+        original = camera_frame.copy()
+
+        render_field(self.session, camera_frame, (100, 60, 80, 60))
+
+        np.testing.assert_array_equal(camera_frame, original)
+
+    def test_REQ_003_invalid_camera_frame_raises_value_error(self):
+        """REQ-003 AC-003-6: 不正なカメラ画像ではValueErrorを送出する。"""
+        invalid_frame = np.zeros((300, 400), dtype=np.uint8)
+
+        with self.assertRaises(ValueError):
+            render_field(self.session, invalid_frame, None)
 
 
 if __name__ == "__main__":

@@ -111,6 +111,31 @@ class TestFaceDetectorDetect(unittest.TestCase):
         self.assertEqual(kwargs["minNeighbors"], 3)
         self.assertEqual(tuple(kwargs["minSize"]), (40, 50))
 
+    def test_req_003_ac_003_2_default_parameters(self):
+        """REQ-003 AC-003-2 / NFR-001: 既定の検出パラメータは T-007 で決めた値（設計書 DES-002）。"""
+        fake = _fake_classifier(())
+        with mock.patch.object(face_control.cv2, "CascadeClassifier", return_value=fake):
+            FaceDetector().detect(_bgr())
+        _, kwargs = fake.detectMultiScale.call_args
+        self.assertEqual(kwargs["scaleFactor"], 1.1)
+        self.assertEqual(kwargs["minNeighbors"], 3)
+        self.assertEqual(tuple(kwargs["minSize"]), (60, 60))
+
+    def test_req_003_ac_003_2_applies_clahe_before_detection(self):
+        """REQ-003 AC-003-2: グレースケール化した画像に CLAHE をかけてから検出する（暗い画像対策）。"""
+        rng = np.random.default_rng(0)
+        # 暗くコントラストの低い画像（画素値 0〜15）
+        frame = rng.integers(0, 16, size=(120, 160, 3), dtype=np.uint8)
+        fake = _fake_classifier(())
+        with mock.patch.object(face_control.cv2, "CascadeClassifier", return_value=fake):
+            FaceDetector().detect(frame)
+        args, _ = fake.detectMultiScale.call_args
+        gray = face_control.cv2.cvtColor(frame, face_control.cv2.COLOR_BGR2GRAY)
+        expected = face_control.cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+        np.testing.assert_array_equal(args[0], expected)
+        self.assertGreater(int(args[0].max()) - int(args[0].min()),
+                           int(gray.max()) - int(gray.min()))
+
     def test_req_003_boxes_inside_image(self):
         """REQ-003: はみ出した枠は画像内に収めて返し、面積0になる枠は返さない。"""
         detections = np.array([

@@ -6,8 +6,18 @@ from typing import TYPE_CHECKING
 
 import cv2
 from PyQt5.QtCore import QTimer, Qt
-from PyQt5.QtGui import QImage, QKeyEvent, QPixmap
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
+from PyQt5.QtGui import QCloseEvent, QImage, QKeyEvent, QPixmap
+from PyQt5.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QStackedLayout,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from facerunner.app.screen_flow import Key, Screen, ScreenFlow
 from facerunner.game.config import Difficulty
@@ -54,6 +64,21 @@ _MENU_STYLE = """
         background-color: #303b52; border-color: #59667f; color: #bcc4d5;
     }
     QLabel#keyboardHint { color: #d0d7e3; font-size: 15px; }
+    QWidget#playOverlay { background: transparent; }
+    QLabel#faceLostWarning {
+        color: white; background-color: rgba(130, 25, 30, 230);
+        border: 2px solid white; border-radius: 8px;
+        padding: 8px 14px; font-size: 19px; font-weight: bold;
+    }
+    QFrame#exitDialog {
+        background-color: #26364e; border: 2px solid white;
+        border-radius: 10px;
+    }
+    QLabel#exitQuestion { color: white; font-size: 21px; font-weight: bold; }
+    QLabel#playHint {
+        color: white; background-color: rgba(20, 30, 50, 220);
+        padding: 5px 10px; font-size: 14px;
+    }
 """
 
 
@@ -67,6 +92,8 @@ class MainWindow(QMainWindow):
         self._controller = controller
         self._last_play_tick: float | None = None
         self._frame_update_failed = False
+        self._camera_error_dialog: QMessageBox | None = None
+        self._closing = False
         self.loop_count = 0
         self.play_seconds = 0.0
 
@@ -96,13 +123,47 @@ class MainWindow(QMainWindow):
         game_over_layout.addWidget(self._label("矢印キーで選択、Enterで決定", "keyboardHint"))
         game_over_layout.addStretch()
 
+        # Keep the game preview alive behind warnings and the exit confirmation.
+        self._play_container = QWidget()
+        play_stack = QStackedLayout(self._play_container)
+        play_stack.setContentsMargins(0, 0, 0, 0)
+        play_stack.setStackingMode(QStackedLayout.StackAll)
         self._play_page = self._label("", "playPage")
-        self._pages.addWidget(self._play_page)
-        self._refresh_screen()
+        play_stack.addWidget(self._play_page)
+
+        play_overlay = QWidget()
+        play_overlay.setObjectName("playOverlay")
+        play_overlay.setAttribute(Qt.WA_TransparentForMouseEvents)
+        overlay_layout = QVBoxLayout(play_overlay)
+        overlay_layout.setContentsMargins(12, 12, 12, 12)
+        self._face_lost_warning = self._label("顔が検出されていません", "faceLostWarning")
+        overlay_layout.addWidget(self._face_lost_warning, alignment=Qt.AlignHCenter)
+        overlay_layout.addStretch()
+
+        self._exit_dialog = QFrame()
+        self._exit_dialog.setObjectName("exitDialog")
+        dialog_layout = QVBoxLayout(self._exit_dialog)
+        dialog_layout.setContentsMargins(24, 24, 24, 24)
+        dialog_layout.setSpacing(16)
+        dialog_layout.addWidget(
+            self._label("ゲームを終了してタイトルに戻りますか？", "exitQuestion")
+        )
+        self._exit_choices = self._add_choices(dialog_layout, ("はい", "いいえ"))
+        dialog_layout.addWidget(self._label("矢印キーで選択、Enterで決定", "keyboardHint"))
+        overlay_layout.addWidget(self._exit_dialog, alignment=Qt.AlignHCenter)
+        overlay_layout.addStretch()
+        overlay_layout.addWidget(self._label("Qキーで終了", "playHint"), alignment=Qt.AlignLeft)
+
+        play_stack.addWidget(play_overlay)
+        play_stack.setCurrentWidget(play_overlay)
+        self._pages.addWidget(self._play_container)
+        self._face_lost_warning.hide()
+        self._exit_dialog.hide()
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._update_frame)
         self._timer.start(_FRAME_INTERVAL_MS)
+        self._refresh_screen()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key = _QT_KEYS.get(event.key())
@@ -161,6 +222,50 @@ class MainWindow(QMainWindow):
         height, width = rgb.shape[:2]
         image = QImage(rgb.data, width, height, rgb.strides[0], QImage.Format_RGB888)
         self._play_page.setPixmap(QPixmap.fromImage(image.copy()))
+        self._refresh_game_overlay()
+
+    def _refresh_game_overlay(self) -> None:
+        """REQ-003 AC-003-3/8, REQ-007: reflect the active overlay state."""
+        session = self._flow.session
+        self._face_lost_warning.setVisible(
+            bool(session is not None and session.is_face_lost)
+        )
+        confirm_exit = self._flow.screen is Screen.CONFIRM_EXIT
+        self._exit_dialog.setVisible(confirm_exit)
+        if confirm_exit:
+            self._highlight_choice(self._exit_choices, self._flow.menu_index)
+
+    def _show_camera_error(self) -> None:
+        """REQ-003 AC-003-7: show one error and exit after dismissal."""
+        if self._camera_error_dialog is not None or self._closing:
+            return
+        self._timer.stop()
+        dialog = QMessageBox(
+            QMessageBox.Warning,
+            "カメラエラー",
+            "カメラ映像を取得できません。アプリを終了します。",
+            QMessageBox.Ok,
+            self,
+        )
+        dialog.setWindowModality(Qt.ApplicationModal)
+        dialog.finished.connect(self._on_camera_error_closed)
+        self._camera_error_dialog = dialog
+        dialog.open()  # Non-blocking: do not nest the camera-frame event loop.
+
+    def _on_camera_error_closed(self, _result: int) -> None:
+        if self._closing:
+            return
+        self._camera_error_dialog = None
+        self._flow.close_error()
+        self._refresh_screen()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """REQ-003 AC-003-7: release the camera also on window close (X)."""
+        if not self._closing:
+            self._closing = True
+            self._timer.stop()
+            self._camera.release()
+        super().closeEvent(event)
 
     def _refresh_screen(self) -> None:
         screen = self._flow.screen
@@ -177,7 +282,12 @@ class MainWindow(QMainWindow):
             self._highlight_choice(self._game_over_choices, self._flow.menu_index)
             self._pages.setCurrentWidget(self._game_over_page)
         elif screen in _CAMERA_SCREENS:
-            self._pages.setCurrentWidget(self._play_page)
+            self._pages.setCurrentWidget(self._play_container)
+            self._refresh_game_overlay()
+        elif screen is Screen.CAMERA_ERROR:
+            self._show_camera_error()
+        elif screen is Screen.EXITED:
+            self.close()
 
     def _add_menu_page(self, object_name: str) -> tuple[QWidget, QVBoxLayout]:
         page = QWidget()

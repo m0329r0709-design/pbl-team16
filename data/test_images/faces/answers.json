@@ -1,0 +1,22 @@
+{
+  "bright_near_01.png": [1099, 624],
+  "bright_near_02.png": [716, 467],
+  "bright_near_03.png": [712, 463],
+  "bright_near_04.png": [1145, 1813],
+  "bright_near_05.png": [1205, 1659],
+  "bright_far_01.png": [994, 665],
+  "bright_far_02.png": [734, 559],
+  "bright_far_03.png": [731, 560],
+  "bright_far_04.png": [1050, 1688],
+  "bright_far_05.png": [1056, 1535],
+  "dark_near_01.png": [890, 664],
+  "dark_near_02.png": [715, 421],
+  "dark_near_03.png": [715, 430],
+  "dark_near_04.png": [1191, 1773],
+  "dark_near_05.png": [1127, 1661],
+  "dark_far_01.png": [934, 719],
+  "dark_far_02.png": [739, 564],
+  "dark_far_03.png": [738, 562],
+  "dark_far_04.png": [957, 1611],
+  "dark_far_05.png": [1141, 1719]
+}

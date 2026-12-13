@@ -1,7 +1,7 @@
 # 設計書: フェイスランナー
 
-- バージョン: v0.6
-- 対応する要求仕様書: docs/specs/requirements.md v1.1
+- バージョン: v0.7
+- 対応する要求仕様書: docs/specs/requirements.md v1.2
 
 > 前提: 言語は Python 3.10 以上、ライブラリは OpenCV・NumPy・PyQt5 とする（AGENTS.md の例のとおり。AGENTS.md の〈 〉が未記入のため、チームで確定させること）。標準ライブラリ（random, json, enum, dataclasses, time, pathlib など）は使ってよいものとする。
 
@@ -293,6 +293,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
       menu_index: int                          # ゲームオーバー・終了確認での選択位置
       session: GameSession | None
       def handle_key(self, key: Key) -> None
+      def handle_click(self, index: int) -> None
   ```
 - 入力 / 出力: 画面ごとに次のように遷移する（5章の表も参照）。GUI に依存しないので単体テストできる。
   - TITLE: ←↑ で前、→↓ で次の難易度を選ぶ（端では止まる）。未選択のときは最初の矢印キーで「かんたん」を選ぶ。Enter は、未選択なら何もしない。選択済みなら `camera_ready()` を呼び、True なら新しい `session` を作って PLAYING、False なら CAMERA_ERROR。
@@ -300,6 +301,11 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - CONFIRM_EXIT: 矢印キーで「はい」(0)／「いいえ」(1) を選ぶ。Enter で、はい → TITLE（`session = None`、`selected_difficulty` は None に戻す）、いいえ → PLAYING。
   - GAME_OVER: 矢印キーで「リトライ」(0)／「タイトルに戻る」(1)／「アプリ終了」(2) を選ぶ（初期値 0）。Enter で、リトライ → `camera_ready()` が True なら同じ難易度で新しい `session` を作って PLAYING、False なら CAMERA_ERROR。タイトルに戻る → TITLE。アプリ終了 → EXITED。
   - CAMERA_ERROR / EXITED: キーを無視する。
+  - `handle_click(index)`: クリックされた選択肢の番号（0 始まり）を受け取る。AC-001-2・AC-005-2・AC-007-2/3（Q-36）
+    - TITLE: 0／1／2 で「かんたん」／「ふつう」／「むずかしい」を選ぶ（`Difficulty` の定義順）。ゲームは開始しない。スタートボタン④のクリックは M5 のウィンドウが `handle_key(Key.ENTER)` として渡す。
+    - CONFIRM_EXIT: `menu_index = index` にしてから Enter と同じ決定をする（0＝はい、1＝いいえ）。
+    - GAME_OVER: `menu_index = index` にしてから Enter と同じ決定をする（0＝リトライ、1＝タイトルに戻る、2＝アプリ終了）。
+    - 範囲外の番号と、PLAYING・CAMERA_ERROR・EXITED では何もしない。
 - 事前条件 / 事後条件: PLAYING・CONFIRM_EXIT・GAME_OVER のとき `session` は None でない。
 - 例外: なし。
 - 担当者: 田村
@@ -332,6 +338,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   ```
 - 入力 / 出力:
   - キー入力: `keyPressEvent` で Qt のキー（矢印・Enter/Return・Q）を `Key` に変換して `flow.handle_key` に渡す。それ以外のキーは無視する。
+  - マウス入力（Q-36）: 難易度ボタン②、ゲームオーバーの選択肢⑳、終了確認の「はい」㉔「いいえ」㉕が左クリックされたら、その選択肢の番号を `flow.handle_click` に渡す。スタートボタン④が左クリックされたら `flow.handle_key(Key.ENTER)` を渡す。左ボタン以外のクリックと、選択肢以外の場所のクリックは無視する。ゲーム画面の上に重ねる部品のうち、終了確認ダイアログだけはクリックを受け取れるようにする（警告⑭などはクリックを通す）。
   - メインループ: `QTimer`（間隔 0〜16ms）で毎回次を行う。
     1. 前回からの実時間 dt を `time.perf_counter()` で求める（上限 0.1秒。9章）。PLAYING に入った直後の1回目は dt = 0 とする。
     2. 画面が PLAYING または CONFIRM_EXIT なら `camera.read()`。None なら `flow.on_camera_lost()`。取れたら `controller.process(frame)` で FaceResult を得る。
@@ -341,7 +348,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 - 事前条件 / 事後条件: ウィンドウを閉じる（×ボタン）ときも `camera.release()` を呼ぶ。
 - 例外: 送出しない。
 - 担当者: 田村
-- 対応REQ: REQ-001（AC-001-1, AC-001-2）, REQ-003（AC-003-3 の警告, AC-003-6, AC-003-7）, REQ-005（AC-005-1, AC-005-2）, REQ-007（AC-007-1〜3）, REQ-010（AC-010-4）, NFR-001
+- 対応REQ: REQ-001（AC-001-1, AC-001-2）, REQ-002（AC-002-1 のスタートボタンのクリック）, REQ-003（AC-003-3 の警告, AC-003-6, AC-003-7）, REQ-005（AC-005-1, AC-005-2）, REQ-007（AC-007-1〜3）, REQ-010（AC-010-4）, NFR-001
 
 ### DES-014: `main`（M5, `main.py`）
 - シグネチャ: `def main(argv: list[str] | None = None) -> int`
@@ -357,8 +364,9 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 | 現在の状態 | イベント | 次の状態 | 備考 |
 |------------|----------|----------|------|
 | TITLE（画面1） | 矢印キー | TITLE | 難易度の選択を変える（未選択なら「かんたん」を選ぶ）。AC-001-2 |
+| TITLE | 難易度ボタンをクリック | TITLE | クリックした難易度を選ぶ。AC-001-2 |
 | TITLE | Enter（未選択） | TITLE | 何もしない。AC-002-2 |
-| TITLE | Enter（選択済み・カメラ取得できる） | PLAYING | 新しい GameSession。AC-002-1 |
+| TITLE | Enter またはスタートボタンのクリック（選択済み・カメラ取得できる） | PLAYING | 新しい GameSession。スタートボタンのクリックは Enter として渡す。AC-002-1 |
 | TITLE | Enter（選択済み・カメラ取得できない） | CAMERA_ERROR | AC-003-7 |
 | PLAYING（画面2） | 毎フレーム（顔あり／1秒未満の未検出） | PLAYING | ゲームが進む |
 | PLAYING | 顔が1秒間連続で未検出 | PLAYING（is_face_lost） | 警告⑭を表示し進行を止める。画面は PLAYING のまま。AC-003-3 |
@@ -369,12 +377,14 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 | CONFIRM_EXIT（画面5） | 矢印キー | CONFIRM_EXIT | はい／いいえを選ぶ |
 | CONFIRM_EXIT | Enter（はい） | TITLE | AC-007-2 |
 | CONFIRM_EXIT | Enter（いいえ） | PLAYING | 表示前の状態から続ける。顔未検出の停止中なら停止したまま。AC-007-3 |
+| CONFIRM_EXIT | 「はい」／「いいえ」をクリック | TITLE／PLAYING | それぞれ Enter（はい）／Enter（いいえ）と同じ。AC-007-2/3 |
 | CONFIRM_EXIT | カメラ映像が取れなくなった | CAMERA_ERROR | AC-003-7 |
 | GAME_OVER（画面4） | 矢印キー | GAME_OVER | リトライ／タイトルに戻る／アプリ終了を選ぶ |
 | GAME_OVER | Enter（リトライ・カメラ取得できる） | PLAYING | 同じ難易度で新しい GameSession。AC-005-2 |
 | GAME_OVER | Enter（リトライ・カメラ取得できない） | CAMERA_ERROR | AC-003-7 |
 | GAME_OVER | Enter（タイトルに戻る） | TITLE | AC-005-2 |
 | GAME_OVER | Enter（アプリ終了） | EXITED | AC-005-2 |
+| GAME_OVER | 選択肢をクリック | PLAYING／CAMERA_ERROR／TITLE／EXITED | クリックした選択肢で Enter と同じ遷移をする。AC-005-2 |
 | CAMERA_ERROR（4.6節） | エラーダイアログを閉じる | EXITED | AC-003-7 |
 | EXITED | — | — | カメラを解放してアプリを終了する |
 
@@ -402,15 +412,15 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - 画像（`data/test_images/faces/` の PNG・JPEG）はリポジトリに入れず `.gitignore` で除外し、チーム内だけで共有する。`answers.json` はリポジトリに入れる。
   - 画像がない環境では `unittest.skipUnless` でこのテストを飛ばし、スキップしたことが結果に出るようにする。
 - **手動で確認すること**（tasks.md の手動テスト項目にする。Windows・macOS の両方で行う）:
-  - AC-003-1（実カメラで中央・上下左右を5回中5回）、AC-003-3/8（顔を隠して1秒後に警告と停止、戻して再開）、AC-003-6（カメラ映像と検出枠の表示）、AC-003-7（カメラなし・アクセス拒否・プレイ中にカメラを抜く）、AC-004-3（点滅）、REQ-011（カラー表示）、画面1・2・4・5のキー操作、NFR-001（`--measure-fps` で1分間、全員のPCで15fps以上）。
+  - AC-003-1（実カメラで中央・上下左右を5回中5回）、AC-003-3/8（顔を隠して1秒後に警告と停止、戻して再開）、AC-003-6（カメラ映像と検出枠の表示）、AC-003-7（カメラなし・アクセス拒否・プレイ中にカメラを抜く）、AC-004-3（点滅）、REQ-011（カラー表示）、画面1・2・4・5のキー操作とマウス操作（Q-36）、NFR-001（`--measure-fps` で1分間、全員のPCで15fps以上）。
 
 ## 8. 要求との対応表
 | REQ / NFR | DES | 備考 |
 |-----------|-----|------|
 | REQ-001 AC-001-1 | DES-011, DES-013 | 難易度3つの表示は DES-013 |
-| REQ-001 AC-001-2 | DES-011, DES-013 | 選択状態は DES-011、ハイライト表示は DES-013 |
+| REQ-001 AC-001-2 | DES-011, DES-013 | 選択状態は DES-011（`handle_key`・`handle_click`）、ハイライト表示とクリックの受け取りは DES-013 |
 | REQ-001 AC-001-3 | DES-006, DES-007, DES-008, DES-014 | 値は 3.4節の JSON |
-| REQ-002 AC-002-1 | DES-001, DES-011, DES-014 | カメラ取得の判定は DES-014 の `camera_ready` |
+| REQ-002 AC-002-1 | DES-001, DES-011, DES-013, DES-014 | カメラ取得の判定は DES-014 の `camera_ready`。スタートボタンのクリックは DES-013 |
 | REQ-002 AC-002-2 | DES-011 | |
 | REQ-003 AC-003-1 | DES-004, DES-005, DES-008 | |
 | REQ-003 AC-003-2 | DES-002, DES-003, DES-005 | テスト画像はリポジトリ外（Q-35） |
@@ -424,11 +434,11 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 | REQ-004 AC-004-2 | DES-008, DES-010 | |
 | REQ-004 AC-004-3 | DES-008, DES-010 | `player_visible` で点滅 |
 | REQ-005 AC-005-1 | DES-008, DES-012, DES-013 | |
-| REQ-005 AC-005-2 | DES-007, DES-011, DES-013 | リトライは新しい GameSession |
+| REQ-005 AC-005-2 | DES-007, DES-011, DES-013 | リトライは新しい GameSession。クリックの受け取りは DES-013 |
 | REQ-006 | — | v0.6 で削除（欠番） |
 | REQ-007 AC-007-1 | DES-011, DES-012, DES-013 | |
-| REQ-007 AC-007-2 | DES-011 | |
-| REQ-007 AC-007-3 | DES-011, DES-012 | 顔未検出の停止状態は GameSession に残る |
+| REQ-007 AC-007-2 | DES-011, DES-013 | クリックの受け取りは DES-013 |
+| REQ-007 AC-007-3 | DES-011, DES-012, DES-013 | 顔未検出の停止状態は GameSession に残る。クリックの受け取りは DES-013 |
 | REQ-008 AC-008-1 | DES-008, DES-010 | |
 | REQ-009 AC-009-1 | DES-008 | 出現位置は `rng` |
 | REQ-009 AC-009-2 | DES-008 | |
@@ -463,3 +473,4 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 | v0.4 | 2026-12-01 | requirements.md v1.1（Q-35）に合わせ、7章のテスト画像の撮影者・置き場所（リポジトリ外、`answers.json` のみリポジトリに入れる）と8章の対応表を更新 |
 | v0.5 | 2026-12-07 | T-007 の測定結果をもとに DES-002 を変更。検出前に CLAHE でコントラストを補正し、検出パラメータの既定値を `min_neighbors=3`・`min_size=(60, 60)` に決めて追記 |
 | v0.6 | 2026-12-07 | T-006 で bright_near_05 を別カットに差し替えた20枚で再測定し、DES-002 の測定結果を 16/20、CLAHE なしの最高を 15/20 に更新（パラメータは変更なし） |
+| v0.7 | 2026-12-13 | requirements.md v1.2（CR-001、Q-36）に合わせ、マウス操作を追加。DES-011 に `handle_click` を追加し、DES-013 にマウス入力の扱いを追記。5章の状態遷移表にクリックの行を追加し、7章の手動確認にマウス操作を、8章の対応表にクリックの受け取り（DES-013）を追加 |

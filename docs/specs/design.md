@@ -1,7 +1,7 @@
 # 設計書: フェイスランナー
 
-- バージョン: v0.7
-- 対応する要求仕様書: docs/specs/requirements.md v1.2
+- バージョン: v0.8
+- 対応する要求仕様書: docs/specs/requirements.md v1.3
 
 > 前提: 言語は Python 3.10 以上、ライブラリは OpenCV・NumPy・PyQt5 とする（AGENTS.md の例のとおり。AGENTS.md の〈 〉が未記入のため、チームで確定させること）。標準ライブラリ（random, json, enum, dataclasses, time, pathlib など）は使ってよいものとする。
 
@@ -47,8 +47,8 @@
 | M1 カメラ入力（`facerunner/vision/camera.py`） | カメラを開く・1フレーム読む・閉じる。読んだ画像を左右反転して返す。取得できないときは None を返す | 堀田 | OpenCV, NumPy |
 | M2 顔検出・方向判定（`facerunner/vision/face_control.py`） | Haar Cascade で顔を検出し、最も大きい顔を選び、映像中央からのずれの方向を判定する | 堀田 | OpenCV, NumPy |
 | M3 ゲームロジック（`facerunner/game/config.py`, `facerunner/game/session.py`, `config/difficulty.json`） | 難易度設定 JSON の読み込み。ライフ・スコア・プレイヤー・敵・背景スクロール・無敵時間・顔未検出による停止を、経過時間 dt ごとに更新する | 渡部 | 標準ライブラリのみ（M2 の `FaceResult` 型を引数として受け取る） |
-| M4 ゲーム画面描画（`facerunner/ui/renderer.py`） | GameSession の状態とカメラ画像から、ゲーム画面（背景・プレイヤー・敵・ライフ・スコア・カメラ映像と検出枠）を1枚の BGR 画像に描く。状態は変更しない | 渡部 | OpenCV, NumPy, M3（読み取りのみ） |
-| M5 画面遷移・アプリ本体（`facerunner/app/screen_flow.py`, `facerunner/app/main_window.py`, `main.py`） | 画面1・2・4・5とカメラエラーの遷移、キー入力の解釈、メインループ（カメラ読み込み→顔検出→更新→描画）、日本語の文字やダイアログの表示 | 田村 | PyQt5, M1〜M4 |
+| M4 ゲーム画面描画（`facerunner/ui/renderer.py`） | GameSession の状態から、ゲーム画面（背景・プレイヤー・敵・ライフ・スコア）を1枚の BGR 画像に描く。カメラ画像から、カメラ映像と検出枠を別の BGR 画像に描く。状態は変更しない | 渡部 | OpenCV, NumPy, M3（読み取りのみ） |
+| M5 画面遷移・アプリ本体（`facerunner/app/screen_flow.py`, `facerunner/app/main_window.py`, `main.py`） | 画面1・2・4・5とカメラエラーの遷移、キー入力の解釈、メインループ（カメラ読み込み→顔検出→更新→描画）、フルスクリーン表示と画面の配置（ゲーム画面とその外枠のカメラ映像）、日本語の文字やダイアログの表示 | 田村 | PyQt5, M1〜M4 |
 
 依存の向きは M5 → M1〜M4、M4 → M3、M3 → M2（型のみ）とし、逆向きの依存（例: M3 が PyQt5 や M5 を import する）は禁止する。
 
@@ -244,7 +244,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   4. `score += dt`。
   5. `face.detected` のときだけ、プレイヤーを `face.direction × PLAYER_SPEED × FIELD_WIDTH × dt` 動かし、プレイ領域内に収める（はみ出した分は端で止める）。未検出の間（1秒未満）はプレイヤーだけ止まる。
   6. `scroll_offset = (scroll_offset + scroll_speed × FIELD_WIDTH × dt) % FIELD_WIDTH`。
-  7. 敵の出現: 出現タイマーに dt を足し、`spawn_interval` 以上になるたびに、x = `FIELD_WIDTH`（右端の外側）、y = `rng.uniform(0, FIELD_HEIGHT - ENEMY_SIZE)` に敵を1体追加する。最初の敵はゲーム開始から `spawn_interval` 秒後に出る。
+  7. 敵の出現: 出現タイマーに dt を足し、`spawn_interval` 以上になるたびに、x = `FIELD_WIDTH`（右端の外側）、y = `rng.uniform(-ENEMY_SIZE, FIELD_HEIGHT)` に敵を1体追加する（Q-38。敵の一部がプレイ領域の上下の外にはみ出すことがある。プレイヤーがどの高さにいても、重なりうる y の幅が `PLAYER_SIZE + ENEMY_SIZE` で等しくなる）。最初の敵はゲーム開始から `spawn_interval` 秒後に出る。
   8. 敵の移動: 各敵の x を `enemy_speed × FIELD_WIDTH × dt` 減らし、右端 `x + w < 0`（左端から出た）敵を消す。
   9. 無敵時間の残りを dt 減らす。
   10. 衝突判定: 無敵でなく、プレイヤーと重なる敵があれば、ライフを1減らし、無敵時間を `INVINCIBLE_SECONDS`(2.0) にする（1回の更新で減るのは最大1）。接触した敵は消さない。
@@ -265,20 +265,32 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 ### DES-010: `render_field`（M4）
 - シグネチャ:
   ```python
-  def render_field(session: GameSession,
-                   camera_frame: np.ndarray | None,
-                   face_box: FaceBox | None) -> np.ndarray
+  def render_field(session: GameSession) -> np.ndarray
   ```
 - 入力 / 出力: 新しい Canvas（BGR, uint8, `(CANVAS_HEIGHT, CANVAS_WIDTH, 3)`）を作り、次をカラーで描いて返す。
   - HUD（上端 `HUD_HEIGHT` の帯）: 左に「LIFE」と残りライフ数の赤い丸（失ったライフは灰色の丸）、右上に「SCORE」と `format_score(session.score)`。文字は ASCII のみ（OpenCV の `putText` は日本語を描けないため）。
   - 背景: 空の色と、`scroll_offset` だけ左にずらして描く地面の模様（繰り返し）。画像ファイルは使わない。
   - プレイヤー: `player_visible` が True のときだけ青い四角で描く。
-  - 敵: 紫のひし形で描く。
-  - カメラ映像（プレイ領域の右下、幅 200×高さ 150 に縮小）: `camera_frame` が None でなければ描き、`face_box` が None でなければ縮小率に合わせて緑の枠を重ねる。
-- 事前条件 / 事後条件: `session` と `camera_frame` を変更しない。顔未検出の警告⑭の文字（日本語）は描かない（M5 が重ねて表示する）。
-- 例外: `camera_frame` の形式が違うとき `ValueError`。
+  - 敵: 紫のひし形で描く。プレイ領域の上下の外にはみ出した部分は描かない（Q-38）。そのため HUD は敵より後に描き、上にはみ出した部分を HUD で上書きする。下にはみ出した部分は Canvas の範囲の外になるので描かれない。
+  - カメラ映像は描かない（v0.8 で DES-015 に分離。Q-37）。
+- 事前条件 / 事後条件: `session` を変更しない。顔未検出の警告⑭の文字（日本語）は描かない（M5 が重ねて表示する）。
+- 例外: なし。
 - 担当者: 渡部
-- 対応REQ: REQ-003（AC-003-6）, REQ-004（AC-004-1, AC-004-2, AC-004-3）, REQ-008（AC-008-1）, REQ-009（敵の表示）, REQ-010（AC-010-2）, REQ-011（AC-011-1）
+- 対応REQ: REQ-004（AC-004-1, AC-004-2, AC-004-3）, REQ-008（AC-008-1）, REQ-009（AC-009-1 のはみ出した部分を描かないこと、敵の表示）, REQ-010（AC-010-2）, REQ-011（AC-011-1）
+
+### DES-015: `render_camera_preview`（M4）
+- シグネチャ:
+  ```python
+  CAMERA_PREVIEW_WIDTH = 200
+  CAMERA_PREVIEW_HEIGHT = 150
+  def render_camera_preview(camera_frame: np.ndarray,
+                            face_box: FaceBox | None) -> np.ndarray
+  ```
+- 入力 / 出力: `camera_frame` を幅 `CAMERA_PREVIEW_WIDTH`×高さ `CAMERA_PREVIEW_HEIGHT` に縮小した新しい BGR 画像（uint8, `(150, 200, 3)`）を返す。`face_box` が None でなければ、縮小率に合わせて緑の枠を重ねる。M5 がこの画像をゲーム画面の外枠に置く（DES-013）。
+- 事前条件 / 事後条件: `camera_frame` を変更しない。
+- 例外: `camera_frame` が空でない `(h, w, 3)` の uint8 配列でないとき `ValueError`。
+- 担当者: 渡部
+- 対応REQ: REQ-003（AC-003-6）
 
 ### DES-011: `ScreenFlow`（キー入力による画面遷移）（M5, `app/screen_flow.py`）
 - シグネチャ:
@@ -338,27 +350,28 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   ```
 - 入力 / 出力:
   - キー入力: `keyPressEvent` で Qt のキー（矢印・Enter/Return・Q）を `Key` に変換して `flow.handle_key` に渡す。それ以外のキーは無視する。
+  - 表示のしかた（Q-37）: ウィンドウはフルスクリーンで表示する（`showFullScreen()`）。各画面はフルスクリーンの中央に置き、ゲーム画面（Canvas、800×490）は拡大・縮小しない。プレイ中・終了確認中は、`render_camera_preview` の画像を、ゲーム画面の右側の外枠に、ゲーム画面から 16px 離し、下端をゲーム画面の下端にそろえて置く（1280×720 でも 800 + 16 + 200 = 1016px で収まる）。警告⑭と終了確認ダイアログはゲーム画面の上に重ね、カメラ映像には重ねない。
   - マウス入力（Q-36）: 難易度ボタン②、ゲームオーバーの選択肢⑳、終了確認の「はい」㉔「いいえ」㉕が左クリックされたら、その選択肢の番号を `flow.handle_click` に渡す。スタートボタン④が左クリックされたら `flow.handle_key(Key.ENTER)` を渡す。左ボタン以外のクリックと、選択肢以外の場所のクリックは無視する。ゲーム画面の上に重ねる部品のうち、終了確認ダイアログだけはクリックを受け取れるようにする（警告⑭などはクリックを通す）。
   - メインループ: `QTimer`（間隔 0〜16ms）で毎回次を行う。
     1. 前回からの実時間 dt を `time.perf_counter()` で求める（上限 0.1秒。9章）。PLAYING に入った直後の1回目は dt = 0 とする。
     2. 画面が PLAYING または CONFIRM_EXIT なら `camera.read()`。None なら `flow.on_camera_lost()`。取れたら `controller.process(frame)` で FaceResult を得る。
     3. `flow.tick(dt, face)`。
-    4. 画面に応じて表示する。PLAYING / CONFIRM_EXIT: `render_field(...)` の結果を QImage にして表示し、`session.is_face_lost` なら警告⑭「顔が検出されていません」を重ね、CONFIRM_EXIT ならその上に終了確認ダイアログ（㉓㉔㉕）を重ねる。TITLE: ①〜⑤。GAME_OVER: ⑱⑲⑳。日本語の文字は Qt（QLabel / QPainter）で描く。
+    4. 画面に応じて表示する。PLAYING / CONFIRM_EXIT: `render_field(session)` の結果を QImage にしてゲーム画面として表示し、`render_camera_preview(frame, face.box)` の結果を外枠に表示する。`session.is_face_lost` なら警告⑭「顔が検出されていません」を重ね、CONFIRM_EXIT ならその上に終了確認ダイアログ（㉓㉔㉕）を重ねる。TITLE: ①〜⑤。GAME_OVER: ⑱⑲⑳。日本語の文字は Qt（QLabel / QPainter）で描く。
     5. CAMERA_ERROR になったら `QMessageBox` でエラーを表示し、閉じたら `flow.close_error()`。EXITED になったら `camera.release()` してウィンドウを閉じる。
 - 事前条件 / 事後条件: ウィンドウを閉じる（×ボタン）ときも `camera.release()` を呼ぶ。
 - 例外: 送出しない。
 - 担当者: 田村
-- 対応REQ: REQ-001（AC-001-1, AC-001-2）, REQ-002（AC-002-1 のスタートボタンのクリック）, REQ-003（AC-003-3 の警告, AC-003-6, AC-003-7）, REQ-005（AC-005-1, AC-005-2）, REQ-007（AC-007-1〜3）, REQ-010（AC-010-4）, NFR-001
+- 対応REQ: REQ-001（AC-001-1, AC-001-2）, REQ-002（AC-002-1 のスタートボタンのクリック）, REQ-003（AC-003-3 の警告, AC-003-6 のフルスクリーン表示と外枠への配置, AC-003-7）, REQ-005（AC-005-1, AC-005-2）, REQ-007（AC-007-1〜3）, REQ-010（AC-010-4）, NFR-001
 
 ### DES-014: `main`（M5, `main.py`）
 - シグネチャ: `def main(argv: list[str] | None = None) -> int`
-- 入力 / 出力: `load_difficulty()`・`FaceDetector()`・`Camera()`・`ScreenFlow`・`MainWindow` を作って Qt のイベントループを回す。戻り値は終了コード（正常 0、起動時エラー 1）。
+- 入力 / 出力: `load_difficulty()`・`FaceDetector()`・`Camera()`・`ScreenFlow`・`MainWindow` を作り、`window.showFullScreen()` でフルスクリーン表示して（Q-37）Qt のイベントループを回す。戻り値は終了コード（正常 0、起動時エラー 1）。
   - 引数 `--measure-fps` を付けたときだけ、終了時に `loop_count / play_seconds` を標準出力に表示する（NFR-001 の測定方法「ゲームループの実行回数を経過秒数で割る」のため）。
   - `camera_ready` には「`camera.open()` が True かつ `camera.read()` が None でない」を返す関数を渡す。
 - 事前条件 / 事後条件: なし。
 - 例外: `ConfigError`・`FaceDetectorError` は捕まえて、内容を標準エラー出力に表示し 1 を返す。
 - 担当者: 田村
-- 対応REQ: REQ-001（AC-001-3 の設定読み込み）, REQ-003（AC-003-7）, NFR-001
+- 対応REQ: REQ-001（AC-001-3 の設定読み込み）, REQ-003（AC-003-6 のフルスクリーン表示, AC-003-7）, NFR-001
 
 ## 5. 画面の状態遷移
 | 現在の状態 | イベント | 次の状態 | 備考 |
@@ -401,8 +414,8 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 - **単体テスト（自動）**:
   - M1: 実カメラに依存するため自動テストは「開いていないときに `read()` が None」「`release()` を2回呼んでもエラーにならない」程度とし、左右反転は関数を分けて NumPy 配列で確かめる。
   - M2: `select_target`・`judge_direction` は合成した FaceBox で境界値（ずれがちょうど10%・10%を少し超える・両軸）を確かめる。`detect` はテスト画像で AC-003-2 を確かめる（下記）。
-  - M3: `GameSession` に `rng=random.Random(固定シード)` と任意の dt・FaceResult を与え、ライフ・スコア・無敵時間・敵の出現と消滅・画面端での停止・1秒未検出での停止と再開を確かめる。カメラも GUI も不要。
-  - M4: `render_field` の戻り値の shape・dtype と、決めた位置の画素の色（プレイヤー・敵・検出枠・点滅中の非表示）を確かめる。
+  - M3: `GameSession` に `rng=random.Random(固定シード)` と任意の dt・FaceResult を与え、ライフ・スコア・無敵時間・敵の出現（出現位置 y が `-ENEMY_SIZE` 以上 `FIELD_HEIGHT` 以下）と消滅・画面端での停止・1秒未検出での停止と再開を確かめる。カメラも GUI も不要。
+  - M4: `render_field` の戻り値の shape・dtype と、決めた位置の画素の色（プレイヤー・敵・点滅中の非表示・上下にはみ出した敵が HUD に描かれないこと）を確かめる。`render_camera_preview` の戻り値の shape・dtype と検出枠の位置、入力を変更しないことを確かめる。
   - M5: `ScreenFlow` に偽の `camera_ready`（True / False を返す関数）と偽の `session_factory` を渡し、5章の表のすべての行を確かめる。`MainWindow` は自動テストしない。
 - **テスト画像と正解の決め方（AC-003-2）**:
   - 顔画像20枚を `data/test_images/faces/` に、`bright_near_01.png` のように条件が分かる名前で置く。
@@ -412,7 +425,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
   - 画像（`data/test_images/faces/` の PNG・JPEG）はリポジトリに入れず `.gitignore` で除外し、チーム内だけで共有する。`answers.json` はリポジトリに入れる。
   - 画像がない環境では `unittest.skipUnless` でこのテストを飛ばし、スキップしたことが結果に出るようにする。
 - **手動で確認すること**（tasks.md の手動テスト項目にする。Windows・macOS の両方で行う）:
-  - AC-003-1（実カメラで中央・上下左右を5回中5回）、AC-003-3/8（顔を隠して1秒後に警告と停止、戻して再開）、AC-003-6（カメラ映像と検出枠の表示）、AC-003-7（カメラなし・アクセス拒否・プレイ中にカメラを抜く）、AC-004-3（点滅）、REQ-011（カラー表示）、画面1・2・4・5のキー操作とマウス操作（Q-36）、NFR-001（`--measure-fps` で1分間、全員のPCで15fps以上）。
+  - AC-003-1（実カメラで中央・上下左右を5回中5回）、AC-003-3/8（顔を隠して1秒後に警告と停止、戻して再開）、AC-003-6（フルスクリーン表示で、カメラ映像と検出枠がゲーム画面の外枠に重ならずに表示される）、AC-003-7（カメラなし・アクセス拒否・プレイ中にカメラを抜く）、AC-004-3（点滅）、REQ-011（カラー表示）、画面1・2・4・5のキー操作とマウス操作（Q-36）、NFR-001（`--measure-fps` で1分間、全員のPCで15fps以上）。
 
 ## 8. 要求との対応表
 | REQ / NFR | DES | 備考 |
@@ -427,7 +440,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 | REQ-003 AC-003-3 | DES-008, DES-013 | 判定は DES-008、警告表示は DES-013 |
 | REQ-003 AC-003-4 | DES-003 | |
 | REQ-003 AC-003-5 | DES-008 | |
-| REQ-003 AC-003-6 | DES-001, DES-005, DES-010, DES-013 | 停止中もループでカメラを読み続ける |
+| REQ-003 AC-003-6 | DES-001, DES-005, DES-013, DES-014, DES-015 | 停止中もループでカメラを読み続ける。映像は DES-015 で描き、DES-013 が外枠に置く |
 | REQ-003 AC-003-7 | DES-001, DES-011, DES-012, DES-013, DES-014 | |
 | REQ-003 AC-003-8 | DES-008 | |
 | REQ-004 AC-004-1 | DES-007, DES-010 | |
@@ -440,7 +453,7 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 | REQ-007 AC-007-2 | DES-011, DES-013 | クリックの受け取りは DES-013 |
 | REQ-007 AC-007-3 | DES-011, DES-012, DES-013 | 顔未検出の停止状態は GameSession に残る。クリックの受け取りは DES-013 |
 | REQ-008 AC-008-1 | DES-008, DES-010 | |
-| REQ-009 AC-009-1 | DES-008 | 出現位置は `rng` |
+| REQ-009 AC-009-1 | DES-008, DES-010 | 出現位置は `rng`（上下にはみ出す範囲を含む）。はみ出した部分を描かないのは DES-010 |
 | REQ-009 AC-009-2 | DES-008 | |
 | REQ-010 AC-010-1 | DES-007, DES-009 | |
 | REQ-010 AC-010-2 | DES-008, DES-009, DES-010 | |
@@ -463,6 +476,8 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 | 速度の単位 | 縦方向の移動も「画面幅（FIELD_WIDTH）/秒」で計算 | 縦は画面高さ基準 | 要求仕様書の単位が「画面幅/秒」のみのため |
 | 斜め移動 | 両軸とも 10% を超えたら両方向に同時に動く（各軸 0.5 画面幅/秒） | 大きくずれた軸だけ動く | AC-003-1 は「ずれが10%を超えた方向へ」移動するとしており、両軸を独立に判定するのが素直なため |
 | 衝突判定 | 軸に平行な四角形どうしの重なり | 形どおり（ひし形）の判定 | 簡単でテストしやすいため |
+| カメラ映像の置き場所（Q-37） | フルスクリーンにして、拡大しないゲーム画面の外枠に置く。映像は M4 が別の画像として描き、M5 が配置する | Canvas を 1000×490 などに広げて右側の帯に描く | チームの判断（CR-002）。Canvas とプレイ領域の定数を変えずに済み、M3 と速度の基準に影響しない |
+| 敵の出現位置 y の範囲（Q-38） | `-ENEMY_SIZE` 以上 `FIELD_HEIGHT` 以下の一様乱数 | 0〜`FIELD_HEIGHT - ENEMY_SIZE`（v0.7 まで）／一定の割合で上端・下端ぴったりに出す | どの高さでもプレイヤーと重なりうる y の幅が 88px で等しくなり、上下の端の安全地帯がなくなる（CR-003）。はみ出した部分は HUD の上書きと Canvas の範囲で自然に描かれない |
 
 ## 10. 変更履歴
 | バージョン | 日付 | 変更内容 |
@@ -474,3 +489,4 @@ class Key(Enum)                               # M5 が定義（GUI 非依存の�
 | v0.5 | 2026-12-07 | T-007 の測定結果をもとに DES-002 を変更。検出前に CLAHE でコントラストを補正し、検出パラメータの既定値を `min_neighbors=3`・`min_size=(60, 60)` に決めて追記 |
 | v0.6 | 2026-12-07 | T-006 で bright_near_05 を別カットに差し替えた20枚で再測定し、DES-002 の測定結果を 16/20、CLAHE なしの最高を 15/20 に更新（パラメータは変更なし） |
 | v0.7 | 2026-12-13 | requirements.md v1.2（CR-001、Q-36）に合わせ、マウス操作を追加。DES-011 に `handle_click` を追加し、DES-013 にマウス入力の扱いを追記。5章の状態遷移表にクリックの行を追加し、7章の手動確認にマウス操作を、8章の対応表にクリックの受け取り（DES-013）を追加 |
+| v0.8 | 2026-12-13 | requirements.md v1.3（CR-002・CR-003、Q-37・Q-38）に合わせて変更。DES-010 の `render_field` からカメラ映像の描画と引数 `camera_frame`・`face_box` を外し、DES-015 `render_camera_preview` を追加。DES-013・DES-014 にフルスクリーン表示とゲーム画面の外枠へのカメラ映像の配置を追記。DES-008 手順7の敵の出現位置 y を `-ENEMY_SIZE`〜`FIELD_HEIGHT` に変更し、DES-010 にはみ出した敵を描かないことを追記。2章・7章・8章・9章を更新 |

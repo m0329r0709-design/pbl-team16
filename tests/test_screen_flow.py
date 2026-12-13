@@ -294,6 +294,142 @@ class TestScreenFlow(unittest.TestCase):
         self.assertIs(self.flow.screen, Screen.PLAYING)
         self.session.update.assert_called_once_with(0.1, sentinel.face)
 
+    def test_req_001_click_selects_difficulty_without_starting(self):
+        """REQ-001 (AC-001-2): clicking a difficulty button only selects it."""
+        for index, expected in enumerate(
+            (Difficulty.EASY, Difficulty.NORMAL, Difficulty.HARD)
+        ):
+            with self.subTest(index=index):
+                self.flow.handle_click(index)
+
+                self.assertIs(self.flow.selected_difficulty, expected)
+                self.assertIs(self.flow.screen, Screen.TITLE)
+
+        self.camera_ready.assert_not_called()
+        self.session_factory.assert_not_called()
+
+    def test_req_002_enter_after_click_starts_with_clicked_difficulty(self):
+        """REQ-002 (AC-002-1): the start button (Enter) starts the clicked difficulty."""
+        self.flow.handle_click(2)
+
+        self.flow.handle_key(Key.ENTER)
+
+        self.session_factory.assert_called_once_with(self.params[Difficulty.HARD])
+        self.assertIs(self.flow.screen, Screen.PLAYING)
+
+    def test_req_001_click_out_of_range_on_title_is_ignored(self):
+        """REQ-001 (AC-001-2): clicks outside the three difficulties change nothing."""
+        self.flow.handle_click(1)
+
+        for index in (-1, 3):
+            with self.subTest(index=index):
+                self.flow.handle_click(index)
+
+                self.assertIs(self.flow.selected_difficulty, Difficulty.NORMAL)
+                self.assertIs(self.flow.screen, Screen.TITLE)
+
+    def test_req_007_click_yes_returns_to_title(self):
+        """REQ-007 (AC-007-2): clicking Yes ends the game and returns to the title."""
+        self._start_playing()
+        self.flow.handle_key(Key.Q)
+
+        self.flow.handle_click(0)
+
+        self.assertIs(self.flow.screen, Screen.TITLE)
+        self.assertIsNone(self.flow.session)
+        self.assertIsNone(self.flow.selected_difficulty)
+
+    def test_req_007_click_no_resumes_same_session(self):
+        """REQ-007 (AC-007-3): clicking No closes the dialog and keeps the session."""
+        self._start_playing()
+        self.flow.handle_key(Key.Q)
+
+        self.flow.handle_click(1)
+        self.flow.tick(0.1, sentinel.face)
+
+        self.assertIs(self.flow.screen, Screen.PLAYING)
+        self.assertIs(self.flow.session, self.session)
+        self.session.update.assert_called_once_with(0.1, sentinel.face)
+
+    def test_req_005_click_retry_starts_fresh_session_at_same_difficulty(self):
+        """REQ-005 (AC-005-2): clicking Retry restarts at the same difficulty."""
+        self._reach_game_over()
+        new_session = Mock(spec=GameSession)
+        new_session.is_game_over = False
+        self.session_factory.return_value = new_session
+
+        self.flow.handle_click(0)
+
+        self.assertIs(self.flow.screen, Screen.PLAYING)
+        self.assertIs(self.flow.session, new_session)
+        self.assertEqual(
+            self.session_factory.call_args_list[-1],
+            call(self.params[Difficulty.NORMAL]),
+        )
+
+    def test_req_003_click_retry_with_camera_failure_opens_error(self):
+        """REQ-003 (AC-003-7), REQ-005 (AC-005-2): clicked Retry also checks the camera."""
+        self._reach_game_over()
+        self.camera_ready.return_value = False
+
+        self.flow.handle_click(0)
+
+        self.assertIs(self.flow.screen, Screen.CAMERA_ERROR)
+
+    def test_req_005_click_title_returns_to_title(self):
+        """REQ-005 (AC-005-2): clicking Back to title returns to the title screen."""
+        self._reach_game_over()
+
+        self.flow.handle_click(1)
+
+        self.assertIs(self.flow.screen, Screen.TITLE)
+        self.assertIsNone(self.flow.session)
+        self.assertIsNone(self.flow.selected_difficulty)
+
+    def test_req_005_click_exit_exits_application(self):
+        """REQ-005 (AC-005-2): clicking Exit ends the application."""
+        self._reach_game_over()
+
+        self.flow.handle_click(2)
+
+        self.assertIs(self.flow.screen, Screen.EXITED)
+
+    def test_req_005_and_req_007_click_out_of_range_in_menus_is_ignored(self):
+        """REQ-005 (AC-005-2), REQ-007 (AC-007-2/3): out-of-range clicks change nothing."""
+        self._start_playing()
+        self.flow.handle_key(Key.Q)
+        for index in (-1, 2):
+            with self.subTest(screen="confirm", index=index):
+                self.flow.handle_click(index)
+
+                self.assertIs(self.flow.screen, Screen.CONFIRM_EXIT)
+                self.assertEqual(self.flow.menu_index, 1)
+
+        self.flow.handle_key(Key.ENTER)
+        self.session.is_game_over = True
+        self.flow.tick(0.1, sentinel.face)
+        for index in (-1, 3):
+            with self.subTest(screen="game_over", index=index):
+                self.flow.handle_click(index)
+
+                self.assertIs(self.flow.screen, Screen.GAME_OVER)
+                self.assertEqual(self.flow.menu_index, 0)
+
+    def test_req_007_click_is_ignored_while_playing_and_after_error(self):
+        """REQ-007, REQ-003 (AC-003-7): clicks do nothing in PLAYING, CAMERA_ERROR, EXITED."""
+        self._start_playing()
+        self.flow.handle_click(0)
+        self.assertIs(self.flow.screen, Screen.PLAYING)
+        self.assertIs(self.flow.session, self.session)
+
+        self.flow.on_camera_lost()
+        self.flow.handle_click(0)
+        self.assertIs(self.flow.screen, Screen.CAMERA_ERROR)
+
+        self.flow.close_error()
+        self.flow.handle_click(0)
+        self.assertIs(self.flow.screen, Screen.EXITED)
+
     def _reach_game_over(self):
         self.flow.handle_key(Key.RIGHT)
         self.flow.handle_key(Key.RIGHT)

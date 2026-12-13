@@ -79,6 +79,30 @@ class ScreenFlow:
 
         self._start_session(difficulty)
 
+    def handle_click(self, index: int) -> None:
+        """REQ-001 AC-001-2, REQ-005 AC-005-2, REQ-007 AC-007-2/3: clicked choice.
+
+        TITLE では難易度を選ぶだけで開始しない（開始ボタンは Enter として渡される）。
+        終了確認・ゲームオーバーでは、その選択肢で Enter と同じ決定をする。
+        範囲外の番号と、それ以外の画面では何もしない。
+        """
+        if self.screen is Screen.TITLE:
+            if 0 <= index < len(_DIFFICULTIES):
+                self.selected_difficulty = _DIFFICULTIES[index]
+            return
+
+        if self.screen is Screen.CONFIRM_EXIT:
+            last = _CONFIRM_NO
+        elif self.screen is Screen.GAME_OVER:
+            last = _GAME_OVER_EXIT
+        else:
+            return
+
+        if not 0 <= index <= last:
+            return
+        self.menu_index = index
+        self.handle_key(Key.ENTER)
+
     def tick(self, dt: float, face: "FaceResult") -> None:
         session = self.session
         if self.screen is not Screen.PLAYING or session is None:

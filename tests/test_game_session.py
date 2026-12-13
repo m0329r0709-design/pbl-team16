@@ -2,7 +2,12 @@ import random
 import unittest
 
 from facerunner.game.config import DifficultyParams
-from facerunner.game.session import GameSession, format_score
+from facerunner.game.session import (
+    ENEMY_SIZE,
+    FIELD_HEIGHT,
+    GameSession,
+    format_score,
+)
 from facerunner.vision.face_control import FaceResult
 
 
@@ -244,10 +249,51 @@ class TestGameSession(unittest.TestCase):
         self.assertAlmostEqual(enemies[0].x, 320.0)
         self.assertAlmostEqual(
             enemies[0].y,
-            random.Random(23).uniform(0, 410),
+            random.Random(23).uniform(-ENEMY_SIZE, FIELD_HEIGHT),
         )
         self.assertEqual(enemies[0].w, 40)
         self.assertEqual(enemies[0].h, 40)
+
+    def test_REQ_009_enemy_spawn_y_covers_top_and_bottom_overflow_within_range(self):
+        """REQ-009 AC-009-1: 固定シードで敵の出現yが[-ENEMY_SIZE, FIELD_HEIGHT]に収まり上下にはみ出す敵も出る。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=1.0,
+            enemy_speed=1.0,
+        )
+        session = GameSession(params, rng=random.Random(42))
+        face = FaceResult(True, (0, 0, 10, 10), (0, 0))
+
+        spawned_ys = []
+        for _ in range(50):
+            session.update(1.0, face)
+            self.assertEqual(len(session.enemies), 1)
+            spawned_ys.append(session.enemies[0].y)
+
+        self.assertTrue(
+            all(-ENEMY_SIZE <= y <= FIELD_HEIGHT for y in spawned_ys)
+        )
+        self.assertTrue(any(y < 0 for y in spawned_ys))
+        self.assertTrue(any(y > FIELD_HEIGHT - ENEMY_SIZE for y in spawned_ys))
+
+    def test_REQ_009_top_and_bottom_edge_player_collides_with_overflowing_enemy(self):
+        """REQ-009 AC-009-1: 上下の端にいるプレイヤーがはみ出して出現した敵とも接触する。"""
+        params = DifficultyParams(
+            scroll_speed=0.2,
+            spawn_interval=87.5,
+            enemy_speed=0.01,
+        )
+        top_session = GameSession(params, rng=_ConstantRng(-20.0))
+        top_session.update(1.0, FaceResult(True, (0, 0, 10, 10), (0, -1)))
+        self.assertEqual(top_session.player.y, 0)
+        top_session.update(86.5, FaceResult(True, (0, 0, 10, 10), (0, 0)))
+        self.assertEqual(top_session.life, 2)
+
+        bottom_session = GameSession(params, rng=_ConstantRng(430.0))
+        bottom_session.update(1.0, FaceResult(True, (0, 0, 10, 10), (0, 1)))
+        self.assertEqual(bottom_session.player.y, FIELD_HEIGHT - bottom_session.player.h)
+        bottom_session.update(86.5, FaceResult(True, (0, 0, 10, 10), (0, 0)))
+        self.assertEqual(bottom_session.life, 2)
 
     def test_REQ_009_enemy_moves_left_at_configured_speed(self):
         """REQ-009 AC-009-2: 敵が設定された速度で左方向へ移動する。"""

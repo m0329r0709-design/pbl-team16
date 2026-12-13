@@ -47,6 +47,44 @@ def _pixel(canvas: np.ndarray, x: int, y: int) -> tuple[int, int, int]:
     return (int(b), int(g), int(r))
 
 
+class TestRenderEnemyClipping(unittest.TestCase):
+    """REQ-009 AC-009-1: プレイ領域の上下にはみ出した敵の描画を確認する。"""
+
+    def test_REQ_009_top_overflow_enemy_not_drawn_in_hud_but_drawn_in_playfield(self):
+        """REQ-009 AC-009-1: 上にはみ出した敵はHUDに描かれず、プレイ領域内の部分だけ描かれる。"""
+        params = DifficultyParams(
+            scroll_speed=0.5,
+            spawn_interval=1.0,
+            enemy_speed=0.75,
+        )
+        session = GameSession(params, rng=_ConstantRng(-20.0))
+        session.update(1.0, FaceResult(True, (0, 0, 10, 10), (0, 0)))
+
+        canvas = render_field(session)
+
+        hud_region = canvas[0:HUD_HEIGHT, :]
+        self.assertFalse(np.any(np.all(hud_region == ENEMY_COLOR, axis=-1)))
+        self.assertEqual(_pixel(canvas, 219, 45), ENEMY_COLOR)
+        self.assertEqual(_pixel(canvas, 219, 55), ENEMY_COLOR)
+        self.assertEqual(_pixel(canvas, 200, 45), SKY_COLOR)
+
+    def test_REQ_009_bottom_overflow_enemy_clipped_at_canvas_bottom(self):
+        """REQ-009 AC-009-1: 下にはみ出した敵もエラーにならずプレイ領域内の部分だけ描かれる。"""
+        params = DifficultyParams(
+            scroll_speed=0.5,
+            spawn_interval=1.0,
+            enemy_speed=0.75,
+        )
+        session = GameSession(params, rng=_ConstantRng(430.0))
+        session.update(1.0, FaceResult(True, (0, 0, 10, 10), (0, 0)))
+
+        canvas = render_field(session)
+
+        self.assertEqual(canvas.shape, (CANVAS_HEIGHT, CANVAS_WIDTH, 3))
+        self.assertEqual(_pixel(canvas, 219, 480), ENEMY_COLOR)
+        self.assertEqual(_pixel(canvas, 219, 489), ENEMY_COLOR)
+
+
 class TestRenderField(unittest.TestCase):
     """REQ-003/004/008/009/010/011: ゲーム画面描画を確認する。"""
 

@@ -1,7 +1,8 @@
-"""M4 ゲーム画面描画（DES-010）。
+"""M4 ゲーム画面描画（DES-010・DES-015）。
 
-GameSession の状態からゲーム画面（背景・プレイヤー・敵・HUD）を
-BGR 画像として描画する。状態は変更しない。
+GameSession の状態からゲーム画面（背景・プレイヤー・敵・HUD）を、
+カメラ画像からプレビュー画像をそれぞれ BGR 画像として描画する。
+状態および入力画像は変更しない。
 対応REQ: REQ-003（AC-003-6）, REQ-004, REQ-008, REQ-009,
 REQ-010, REQ-011
 """
@@ -139,12 +140,27 @@ def _draw_hud(canvas: np.ndarray, session: GameSession) -> None:
     )
 
 
-def _draw_camera_preview(
-    canvas: np.ndarray,
+def render_camera_preview(
     camera_frame: np.ndarray,
     face_box: FaceBox | None,
-) -> None:
-    """カメラ画像を右下に縮小表示し、顔枠があれば緑色で重ねる。"""
+) -> np.ndarray:
+    """カメラ画像を 200x150 に縮小し、顔枠があれば緑色で重ねた BGR 画像を返す。
+
+    camera_frame は変更しない。
+    """
+    if (
+        not isinstance(camera_frame, np.ndarray)
+        or camera_frame.dtype != np.uint8
+        or camera_frame.ndim != 3
+        or camera_frame.shape[2] != 3
+        or camera_frame.shape[0] == 0
+        or camera_frame.shape[1] == 0
+    ):
+        raise ValueError(
+            "camera_frame must be a non-empty uint8 array "
+            "of shape (h, w, 3)"
+        )
+
     frame_height, frame_width = camera_frame.shape[:2]
 
     preview = cv2.resize(
@@ -152,14 +168,6 @@ def _draw_camera_preview(
         (CAMERA_PREVIEW_WIDTH, CAMERA_PREVIEW_HEIGHT),
         interpolation=cv2.INTER_AREA,
     )
-
-    preview_x = CANVAS_WIDTH - CAMERA_PREVIEW_WIDTH
-    preview_y = CANVAS_HEIGHT - CAMERA_PREVIEW_HEIGHT
-
-    canvas[
-        preview_y:CANVAS_HEIGHT,
-        preview_x:CANVAS_WIDTH,
-    ] = preview
 
     if face_box is not None:
         x, y, w, h = face_box
@@ -173,46 +181,26 @@ def _draw_camera_preview(
         y1 = int(round((y + h) * scale_y))
 
         cv2.rectangle(
-            canvas,
-            (preview_x + x0, preview_y + y0),
-            (preview_x + x1, preview_y + y1),
+            preview,
+            (x0, y0),
+            (x1, y1),
             FACE_BOX_COLOR,
             thickness=2,
         )
 
+    return preview
 
-def render_field(
-    session: GameSession,
-    camera_frame: np.ndarray | None = None,
-    face_box: FaceBox | None = None,
-) -> np.ndarray:
-    """ゲーム画面とカメラプレビューを描画した BGR 画像を返す。
 
-    session と camera_frame は変更しない。
-    カメラ画像は右下に200x150で表示する。
+def render_field(session: GameSession) -> np.ndarray:
+    """ゲーム画面を描画した BGR 画像を返す。
+
+    session は変更しない。
     """
-    if camera_frame is not None:
-        if (
-            not isinstance(camera_frame, np.ndarray)
-            or camera_frame.dtype != np.uint8
-            or camera_frame.ndim != 3
-            or camera_frame.shape[2] != 3
-            or camera_frame.shape[0] == 0
-            or camera_frame.shape[1] == 0
-        ):
-            raise ValueError(
-                "camera_frame must be a non-empty uint8 array "
-                "of shape (h, w, 3)"
-            )
-
     canvas = np.empty((CANVAS_HEIGHT, CANVAS_WIDTH, 3), dtype=np.uint8)
 
     _draw_background(canvas, session.scroll_offset)
     _draw_player(canvas, session)
     _draw_enemies(canvas, session)
     _draw_hud(canvas, session)
-
-    if camera_frame is not None:
-        _draw_camera_preview(canvas, camera_frame, face_box)
 
     return canvas

@@ -192,9 +192,10 @@ class GameSession:
         while self._spawn_timer + spawn_epsilon >= spawn_interval:
             self._spawn_timer -= spawn_interval
 
+            # Q-38: 上下にはみ出す範囲も含めて一様に出現させ、上下端の安全地帯をなくす。
             enemy_y = self._rng.uniform(
-                0,
-                FIELD_HEIGHT - ENEMY_SIZE,
+                -ENEMY_SIZE,
+                FIELD_HEIGHT,
             )
 
             self._enemies.append(

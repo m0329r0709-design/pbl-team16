@@ -1,6 +1,6 @@
 # タスクリスト: フェイスランナー
 
-- バージョン: v0.7
+- バージョン: v0.8
 - 対応: [requirements.md](requirements.md) v1.3 / [design.md](design.md) v0.8
 
 ## 記入ルール
@@ -48,28 +48,28 @@ Q-35 に従い、堀田・渡部・田村が分担して自分の顔を撮り、
 
 ### 渡部（M3・M4：ゲームロジック、ゲーム画面描画）
 
-- [ ] **T-008 難易度設定の読み込み**（渡部、`T-008-difficulty-config`）
+- [x] **T-008 難易度設定の読み込み**（渡部、`T-008-difficulty-config`）
   - REQ-001 / DES-006。対象: `config/difficulty.json`、`facerunner/game/config.py`、`tests/test_difficulty.py`。
   - 自動: 3難易度の表示名、速度、敵出現間隔が設計書どおり。不正ファイル・値は `ConfigError` になる。
-- [ ] **T-009 プレイ状態の初期化・スコア整形**（渡部、`T-009-session-init`）
+- [x] **T-009 プレイ状態の初期化・スコア整形**（渡部、`T-009-session-init`）
   - REQ-004・REQ-005・REQ-010 / DES-007・DES-009。前提: T-008。対象: `facerunner/game/session.py`、`tests/test_game_session.py`。
   - 自動: 初期ライフ3、スコア0、敵なし、所定の初期位置。スコア表示は小数第1位まで切り捨て、負値は例外にする。
-- [ ] **T-010 プレイヤー・背景・経過時間の更新**（渡部、`T-010-player-scroll-score`）
+- [x] **T-010 プレイヤー・背景・経過時間の更新**（渡部、`T-010-player-scroll-score`）
   - REQ-003・REQ-008・REQ-010 / DES-008。前提: T-009。対象: `facerunner/game/session.py`、`tests/test_game_session.py`。
   - 自動: 任意の時間と顔入力で、所定距離の移動、画面端の制限、スクロール量とスコアを確認する。負の時間は例外にする。
-- [ ] **T-011 敵の出現・移動・消滅**（渡部、`T-011-enemy-update`）
+- [x] **T-011 敵の出現・移動・消滅**（渡部、`T-011-enemy-update`）
   - REQ-009 / DES-008。前提: T-010。対象: `facerunner/game/session.py`、`tests/test_game_session.py`。
   - 自動: 固定シードで、設定間隔ごとの右端出現、設定速度での左移動、画面外での消滅を確認する。
-- [ ] **T-012 衝突・無敵時間・ゲームオーバー**（渡部、`T-012-collision-life`）
+- [x] **T-012 衝突・無敵時間・ゲームオーバー**（渡部、`T-012-collision-life`）
   - REQ-004・REQ-005 / DES-007・DES-008。前提: T-011。対象: `facerunner/game/session.py`、`tests/test_game_session.py`。
   - 自動: 衝突でライフが1減る。2秒間は再接触でライフが減らず、表示フラグが点滅する。ライフ0以降はゲームが進行しない。
-- [ ] **T-013 顔未検出による停止・再開**（渡部、`T-013-face-lost-pause`）
+- [x] **T-013 顔未検出による停止・再開**（渡部、`T-013-face-lost-pause`）
   - REQ-003・REQ-010 / DES-008。前提: T-012。対象: `facerunner/game/session.py`、`tests/test_game_session.py`。
   - 自動: 未検出1秒未満はプレイヤーの移動を止め、1秒以上で敵・背景・スコア・ライフに関わる進行も止める。再検出で停止時点から進む。
-- [ ] **T-014 背景・キャラクター・HUDの描画**（渡部、`T-014-field-rendering`）
+- [x] **T-014 背景・キャラクター・HUDの描画**（渡部、`T-014-field-rendering`）
   - REQ-004・REQ-008・REQ-009・REQ-010・REQ-011 / DES-010。前提: T-009。対象: `facerunner/ui/renderer.py`、`tests/test_renderer.py`。
   - 自動: 800×490のBGR `uint8` 画像を返し、色・描画位置・プレイヤーの点滅時の非表示を画素で確認する。
-- [ ] **T-015 カメラのプレビューと顔枠**（渡部、`T-015-camera-preview`）
+- [x] **T-015 カメラのプレビューと顔枠**（渡部、`T-015-camera-preview`）
   - REQ-003（AC-003-6） / DES-010。前提: T-014。対象: `facerunner/ui/renderer.py`、`tests/test_renderer.py`。
   - 自動: 合成画像を右下に縮小し、枠を縮小後の位置へ重ねる。枠なしの表示と入力データを変更しないことも確認する。
 - [ ] **T-030 ゲーム画面とカメラ映像の描画を分ける**（渡部、`T-030-camera-preview-split`）
@@ -81,34 +81,34 @@ Q-35 に従い、堀田・渡部・田村が分担して自分の顔を撮り、
 
 ### 田村（M5：画面遷移、アプリ本体）
 
-- [ ] **T-016 タイトル画面の状態遷移**（田村、`T-016-title-flow`）
+- [x] **T-016 タイトル画面の状態遷移**（田村、`T-016-title-flow`）
   - REQ-001・REQ-002・REQ-003 / DES-011。前提: T-008・T-009。対象: `facerunner/app/screen_flow.py`、`tests/test_screen_flow.py`。
   - 自動: 代替カメラ・セッションで、未選択のEnter、矢印選択、選択後の開始成功・カメラ取得失敗を確認する。
-- [ ] **T-017 終了確認と進行の停止**（田村、`T-017-exit-confirmation`）
+- [x] **T-017 終了確認と進行の停止**（田村、`T-017-exit-confirmation`）
   - REQ-007・REQ-010 / DES-011・DES-012。前提: T-016。対象: `facerunner/app/screen_flow.py`、`tests/test_screen_flow.py`。
   - 自動: Q で確認画面に移り、表示中は更新を呼ばない。「はい」はタイトル、「いいえ」は同じセッションへ戻る。
-- [ ] **T-018 ゲームオーバーとリトライ**（田村、`T-018-game-over-flow`）
+- [x] **T-018 ゲームオーバーとリトライ**（田村、`T-018-game-over-flow`）
   - REQ-003・REQ-005 / DES-011・DES-012。前提: T-017。対象: `facerunner/app/screen_flow.py`、`tests/test_screen_flow.py`。
   - 自動: ライフ0で遷移し、同難易度で新規開始、タイトル、アプリ終了の選択が動く。リトライ時の取得失敗も確認する。
-- [ ] **T-019 プレイ中のカメラ取得失敗**（田村、`T-019-camera-error-flow`）
+- [x] **T-019 プレイ中のカメラ取得失敗**（田村、`T-019-camera-error-flow`）
   - REQ-003（AC-003-7） / DES-011・DES-012。前提: T-018。対象: `facerunner/app/screen_flow.py`、`tests/test_screen_flow.py`。
   - 自動: プレイ中・終了確認中の取得失敗で `CAMERA_ERROR`、エラーを閉じる操作で `EXITED` になる。
-- [ ] **T-020 Qtのメニューとキー入力**（田村、`T-020-qt-menus`）
+- [x] **T-020 Qtのメニューとキー入力**（田村、`T-020-qt-menus`）
   - REQ-001・REQ-002・REQ-005・REQ-007・REQ-010 / DES-013。前提: T-019。対象: `facerunner/app/main_window.py`。
   - 手動: 試験用の状態・カメラ・検出器でウィンドウを起動し、タイトル・ゲームオーバーのメニューと選択強調、キーの伝達、最終スコアを確認する。
-- [ ] **T-021 カメラと描画をメインループへ接続**（田村、`T-021-game-loop`）
+- [x] **T-021 カメラと描画をメインループへ接続**（田村、`T-021-game-loop`）
   - REQ-003・REQ-007・REQ-010 / DES-012・DES-013。前提: T-001・T-004・T-013・T-015・T-020。対象: `facerunner/app/main_window.py`。
   - 手動: 映像取得・顔判定・状態更新・画面表示を接続する。顔未検出で進行が止まってもプレビューの更新が続く。
-- [ ] **T-022 警告・ダイアログ・終了時の解放**（田村、`T-022-dialogs-cleanup`）
+- [x] **T-022 警告・ダイアログ・終了時の解放**（田村、`T-022-dialogs-cleanup`）
   - REQ-003・REQ-007 / DES-013。前提: T-021。対象: `facerunner/app/main_window.py`。
   - 手動: 顔未検出警告、終了確認、カメラ取得失敗の各表示を確認する。アプリ終了とウィンドウの閉じる操作でカメラが解放される。
-- [ ] **T-023 起動とFPS測定の入口**（田村、`T-023-main-entrypoint`）
+- [x] **T-023 起動とFPS測定の入口**（田村、`T-023-main-entrypoint`）
   - REQ-001・REQ-003・NFR-001 / DES-013・DES-014。前提: T-022。対象: `main.py`、`facerunner/app/main_window.py`。
   - 手動: `python main.py` で起動し、設定・モデルの読込エラーでは終了コード1。指定時だけ、終了時に `--measure-fps` の測定値を表示する。
-- [ ] **T-028 クリックによる画面遷移**（田村、`T-028-click-flow`）
+- [x] **T-028 クリックによる画面遷移**（田村、`T-028-click-flow`）
   - CR-001。REQ-001・REQ-002・REQ-005・REQ-007 / DES-011（`handle_click`）。前提: T-019。対象: `facerunner/app/screen_flow.py`、`tests/test_screen_flow.py`。
   - 自動: タイトルで難易度をクリックすると選ぶだけで開始しない。ゲームオーバーの3つの選択肢と、終了確認の「はい」「いいえ」は、クリックで Enter と同じ遷移をする。範囲外の番号と PLAYING・CAMERA_ERROR・EXITED では何もしない。設計書5章のクリックの行をすべて確認する。
-- [ ] **T-029 Qtのマウス入力**（田村、`T-029-qt-mouse`）
+- [x] **T-029 Qtのマウス入力**（田村、`T-029-qt-mouse`）
   - CR-001。REQ-001・REQ-002・REQ-005・REQ-007 / DES-013。前提: T-023・T-028。対象: `facerunner/app/main_window.py`。
   - 手動: 難易度ボタン・ゲームオーバーの選択肢・終了確認の「はい」「いいえ」の左クリックが `handle_click` に、スタートボタンの左クリックが Enter として伝わる。終了確認ダイアログはクリックを受け取り、警告などはクリックを通す。左ボタン以外と選択肢以外のクリックは無視する。
 - [ ] **T-032 フルスクリーンと外枠へのカメラ映像の配置**（田村、`T-032-fullscreen-layout`）
@@ -117,7 +117,7 @@ Q-35 に従い、堀田・渡部・田村が分担して自分の顔を撮り、
 
 ## 統合と確認
 
-- [ ] **T-024 結合後の自動テスト**（田村、`T-024-integration-tests`）
+- [x] **T-024 結合後の自動テスト**（田村、`T-024-integration-tests`）
   - REQ-001〜005・REQ-007〜011 / DES-001〜014。前提: T-023。記録先: `docs/specs/trace.md`。
   - 自動: `python -m unittest discover -s tests -v` で失敗がない。画像不足によるスキップを記録し、AC-003-2の合否は T-007 の実測結果で判定する。
 - [ ] **T-025 開始・顔操作・カメラの受け入れテスト**（田村が集約、`T-025-camera-acceptance`）
@@ -154,3 +154,4 @@ Q-35 に従い、堀田・渡部・田村が分担して自分の顔を撮り、
 | v0.5 | 2026-12-07 | T-001（PR #11）・T-002（PR #12）・T-003（PR #14）・T-004（PR #15）・T-005（PR #16）のマージを受けて完了にした |
 | v0.6 | 2026-12-13 | CR-001（マウス操作への対応）を反映。requirements.md v1.2・design.md v0.7 に対応させ、T-028（クリックによる画面遷移）・T-029（Qtのマウス入力）を追加。T-025・T-026 の前提に T-029 を加え、手動テスト M-01・M-05・M-06 にクリック操作を追加 |
 | v0.7 | 2026-12-13 | CR-002（カメラ映像をゲーム画面の外枠に表示）・CR-003（上下の端の安全地帯をなくす）を反映。requirements.md v1.3・design.md v0.8 に対応させ、T-030（ゲーム画面とカメラ映像の描画を分ける）・T-031（敵の出現範囲と、はみ出した敵の描画）・T-032（フルスクリーンと外枠へのカメラ映像の配置）を追加。T-025 の前提に T-032、T-026 の前提に T-031 を加え、手動テスト M-02・M-07 を更新 |
+| v0.8 | 2026-12-14 | マージ済みの PR を受けて完了にした。T-008（PR #13）・T-009（PR #17）・T-010（PR #20）・T-011（PR #23）・T-012（PR #25）・T-013（PR #26）・T-014（PR #27）・T-015（PR #31）・T-016（PR #19）・T-017（PR #21）・T-018（PR #22）・T-019（PR #24）・T-020（PR #28）・T-021（PR #32）・T-022（PR #36）・T-023（PR #37）・T-024（PR #45）・T-028（PR #43）・T-029（PR #44） |

@@ -5,8 +5,8 @@ from time import perf_counter
 from typing import TYPE_CHECKING
 
 import cv2
-from PyQt5.QtCore import QTimer, Qt
-from PyQt5.QtGui import QCloseEvent, QImage, QKeyEvent, QPixmap
+from PyQt5.QtCore import QPoint, QTimer, Qt
+from PyQt5.QtGui import QCloseEvent, QImage, QKeyEvent, QMouseEvent, QPixmap
 from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -111,7 +111,9 @@ class MainWindow(QMainWindow):
         )
         self._start_hint = self._label("スタート", "startHint")
         title_layout.addWidget(self._start_hint, alignment=Qt.AlignHCenter)
-        title_layout.addWidget(self._label("矢印キーで難易度を選択、Enterで開始", "keyboardHint"))
+        title_layout.addWidget(self._label(
+            "矢印キーと Enter、またはクリックで操作", "keyboardHint"
+        ))
         title_layout.addStretch()
 
         self._game_over_page, game_over_layout = self._add_menu_page("gameOverPage")
@@ -121,7 +123,9 @@ class MainWindow(QMainWindow):
         self._game_over_choices = self._add_choices(
             game_over_layout, ("リトライ", "タイトルに戻る", "アプリ終了")
         )
-        game_over_layout.addWidget(self._label("矢印キーで選択、Enterで決定", "keyboardHint"))
+        game_over_layout.addWidget(self._label(
+            "矢印キーと Enter、またはクリックで操作", "keyboardHint"
+        ))
         game_over_layout.addStretch()
 
         # Keep the game preview alive behind warnings and the exit confirmation.
@@ -132,12 +136,13 @@ class MainWindow(QMainWindow):
         self._play_page = self._label("", "playPage")
         play_stack.addWidget(self._play_page)
 
-        play_overlay = QWidget()
-        play_overlay.setObjectName("playOverlay")
-        play_overlay.setAttribute(Qt.WA_TransparentForMouseEvents)
-        overlay_layout = QVBoxLayout(play_overlay)
+        self._play_overlay = QWidget()
+        self._play_overlay.setObjectName("playOverlay")
+        self._play_overlay.setAttribute(Qt.WA_TransparentForMouseEvents)
+        overlay_layout = QVBoxLayout(self._play_overlay)
         overlay_layout.setContentsMargins(12, 12, 12, 12)
         self._face_lost_warning = self._label("顔が検出されていません", "faceLostWarning")
+        self._face_lost_warning.setAttribute(Qt.WA_TransparentForMouseEvents)
         overlay_layout.addWidget(self._face_lost_warning, alignment=Qt.AlignHCenter)
         overlay_layout.addStretch()
 
@@ -150,13 +155,17 @@ class MainWindow(QMainWindow):
             self._label("ゲームを終了してタイトルに戻りますか？", "exitQuestion")
         )
         self._exit_choices = self._add_choices(dialog_layout, ("はい", "いいえ"))
-        dialog_layout.addWidget(self._label("矢印キーで選択、Enterで決定", "keyboardHint"))
+        dialog_layout.addWidget(self._label(
+            "矢印キーと Enter、またはクリックで操作", "keyboardHint"
+        ))
         overlay_layout.addWidget(self._exit_dialog, alignment=Qt.AlignHCenter)
         overlay_layout.addStretch()
-        overlay_layout.addWidget(self._label("Qキーで終了", "playHint"), alignment=Qt.AlignLeft)
+        play_hint = self._label("Qキーで終了", "playHint")
+        play_hint.setAttribute(Qt.WA_TransparentForMouseEvents)
+        overlay_layout.addWidget(play_hint, alignment=Qt.AlignLeft)
 
-        play_stack.addWidget(play_overlay)
-        play_stack.setCurrentWidget(play_overlay)
+        play_stack.addWidget(self._play_overlay)
+        play_stack.setCurrentWidget(self._play_overlay)
         self._pages.addWidget(self._play_container)
         self._face_lost_warning.hide()
         self._exit_dialog.hide()
@@ -174,10 +183,42 @@ class MainWindow(QMainWindow):
 
         previous_screen = self._flow.screen
         self._flow.handle_key(key)
+        self._refresh_after_input(previous_screen)
+        event.accept()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.LeftButton:
+            event.ignore()
+            return
+
+        previous_screen = self._flow.screen
+        point = event.pos()
+        if previous_screen is Screen.TITLE and self._contains_click(self._start_hint, point):
+            self._flow.handle_key(Key.ENTER)
+        else:
+            choices = {
+                Screen.TITLE: self._difficulty_choices,
+                Screen.GAME_OVER: self._game_over_choices,
+                Screen.CONFIRM_EXIT: self._exit_choices,
+            }.get(previous_screen, ())
+            for index, choice in enumerate(choices):
+                if self._contains_click(choice, point):
+                    self._flow.handle_click(index)
+                    break
+            else:
+                event.ignore()
+                return
+
+        self._refresh_after_input(previous_screen)
+        event.accept()
+
+    def _contains_click(self, widget: QWidget, point: QPoint) -> bool:
+        return widget.isVisible() and widget.rect().contains(widget.mapFrom(self, point))
+
+    def _refresh_after_input(self, previous_screen: Screen) -> None:
         if self._flow.screen is not previous_screen:
             self._last_play_tick = None
         self._refresh_screen()
-        event.accept()
 
     def _update_frame(self) -> None:
         try:
@@ -234,6 +275,7 @@ class MainWindow(QMainWindow):
             bool(session is not None and session.is_face_lost)
         )
         confirm_exit = self._flow.screen is Screen.CONFIRM_EXIT
+        self._play_overlay.setAttribute(Qt.WA_TransparentForMouseEvents, not confirm_exit)
         self._exit_dialog.setVisible(confirm_exit)
         if confirm_exit:
             self._highlight_choice(self._exit_choices, self._flow.menu_index)

@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication([sys.argv[0]])
     flow = ScreenFlow(params, camera_ready)
     window = MainWindow(flow, camera, controller)
-    window.show()
+    window.showFullScreen()
     exit_code = app.exec_()
 
     if args.measure_fps:
